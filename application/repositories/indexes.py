@@ -101,6 +101,38 @@ def ensure_crawl_indexes(database) -> None:
         if name not in names:
             _single(edges, keys, name)
 
+    schedules = database["crawl_schedules"]
+    names = _existing_names(schedules)
+    for keys, name in (
+        ([("enabled", ASCENDING), ("next_run_at", ASCENDING)], "schedule_due"),
+        ([("created_at", DESCENDING)], "schedule_created"),
+    ):
+        if name not in names:
+            _single(schedules, keys, name)
+
+    watchlists = database["watchlists"]
+    names = _existing_names(watchlists)
+    for keys, name in (
+        ([("enabled", ASCENDING), ("next_run_at", ASCENDING)], "watch_due"),
+        ([("created_at", DESCENDING)], "watch_created"),
+    ):
+        if name not in names:
+            _single(watchlists, keys, name)
+
+    watch_state = database["watch_state"]
+    names = _existing_names(watch_state)
+    if "watch_state_key" not in names:
+        _single(watch_state, [("watchlist_id", ASCENDING), ("url", ASCENDING)], "watch_state_key", unique=True)
+
+    watch_events = database["watch_events"]
+    names = _existing_names(watch_events)
+    for keys, name in (
+        ([("watchlist_id", ASCENDING), ("detected_at", DESCENDING)], "watch_event_watchlist"),
+        ([("detected_at", DESCENDING)], "watch_event_recent"),
+    ):
+        if name not in names:
+            _single(watch_events, keys, name)
+
 
 def backfill_document_provenance(database, limit: int = 5000) -> int:
     """

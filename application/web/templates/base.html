@@ -30,6 +30,7 @@
     <nav class="public-nav" aria-label="Primary navigation">
       <a class="public-nav__link {{ 'is-active' if request.endpoint in ['search.index', 'search.search'] }}" href="{{ url_for('search.index') }}">{{ ui.icon('activity') }} Overview</a>
       <a class="public-nav__link {{ 'is-active' if request.endpoint in ['search.directory', 'search.directory_all'] }}" href="{{ url_for('search.directory') }}">{{ ui.icon('list') }} Directory</a>
+      <a class="public-nav__link {{ 'is-active' if request.endpoint in ['search.services', 'search.services_all'] }}" href="{{ url_for('search.services') }}">{{ ui.icon('layers') }} Services</a>
       <a class="public-nav__link {{ 'is-active' if request.endpoint == 'search.add_onion' }}" href="{{ url_for('search.add_onion') }}">{{ ui.icon('plus') }} Add onion</a>
       <a class="public-nav__link {{ 'is-active' if request.endpoint == 'search.faq' }}" href="{{ url_for('search.faq') }}">{{ ui.icon('help') }} FAQ</a>
       <span class="public-nav__divider" aria-hidden="true"></span>
@@ -79,6 +80,7 @@
     <div class="footer-links">
       <a href="{{ url_for('search.index') }}">Overview</a>
       <a href="{{ url_for('search.directory') }}">Directory</a>
+      <a href="{{ url_for('search.services') }}">Services</a>
       <a href="{{ url_for('search.add_onion') }}">Add onion</a>
       <a href="{{ url_for('search.faq') }}">FAQ</a>
       {% if current_user.is_authenticated %}

@@ -22,8 +22,11 @@ from application.services.authentication_service import AuthenticationService
 from application.services.crawler_service import CrawlerService
 from application.services.detection_service import DetectionService
 from application.services.elasticsearch_service import ElasticsearchService
+from application.services.export_service import ExportService
 from application.services.job_service import JobService, prepare_crawl_engine
+from application.services.scheduler_service import SchedulerService
 from application.services.seed_service import SeedService
+from application.services.watch_service import WatchService
 from application.services.worker_service import WorkerService
 from application.web.services.report_service import ReportService
 from application.web.services.search_service import SearchService
@@ -112,6 +115,9 @@ def create_app(config: Settings = None) -> Flask:
     worker_service = WorkerService(queue_factory)
     seed_service = SeedService(database, queue_factory, config)
     job_service = JobService(database, queue_factory, config)
+    scheduler_service = SchedulerService(database, queue_factory, config)
+    watch_service = WatchService(database, queue_factory, config)
+    export_service = ExportService(database, config)
     
     # Initialize web services
     search_service = SearchService(document_repository, elasticsearch_service)
@@ -128,6 +134,9 @@ def create_app(config: Settings = None) -> Flask:
     app.worker_service = worker_service
     app.seed_service = seed_service
     app.job_service = job_service
+    app.scheduler_service = scheduler_service
+    app.watch_service = watch_service
+    app.export_service = export_service
     app.search_service = search_service
     app.report_service = report_service
     app.elasticsearch_service = elasticsearch_service

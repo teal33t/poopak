@@ -33,6 +33,8 @@
       <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.dashboard' }}" href="{{ url_for('dashboard.dashboard') }}">{{ ui.icon('activity') }} Dashboard</a>
       <a class="side-nav__link {{ 'is-active' if request.endpoint in ['dashboard.jobs', 'dashboard.job_detail'] }}" href="{{ url_for('dashboard.jobs') }}">{{ ui.icon('terminal') }} Crawl jobs</a>
       <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.seeds' }}" href="{{ url_for('dashboard.seeds') }}">{{ ui.icon('upload') }} Seed Studio</a>
+      <a class="side-nav__link {{ 'is-active' if request.endpoint in ['dashboard.schedules', 'dashboard.schedule_detail'] }}" href="{{ url_for('dashboard.schedules') }}">{{ ui.icon('clock') }} Schedules</a>
+      <a class="side-nav__link {{ 'is-active' if request.endpoint in ['dashboard.watchlists', 'dashboard.watchlist_detail'] }}" href="{{ url_for('dashboard.watchlists') }}">{{ ui.icon('eye') }} Watchlists</a>
       <a class="side-nav__link {{ 'is-active' if request.endpoint == 'scanner.scanner_overview' }}" href="{{ url_for('scanner.scanner_overview') }}">{{ ui.icon('radar') }} Scanner</a>
     </nav>
 

@@ -13,6 +13,7 @@
   </div>
   <div class="page-title-row__actions">
     <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.jobs') }}">{{ ui.icon('restart') }} Refresh</a>
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_batches') }}">{{ ui.icon('download') }} Batches CSV</a>
     <a class="btn btn--primary btn--sm" href="{{ url_for('dashboard.seeds') }}">{{ ui.icon('plus') }} New seed batch</a>
   </div>
 </div>

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% set items = services|default([]) %}
+{% set all_count = all_count|default(0) %}
+{% set active_all = is_all|default(false) %}
+{% block title %}Services — Poopak{% endblock %}
+{% block body %}
+<div class="container page">
+  <div class="page-head">
+    <div>
+      <span class="eyebrow">Services</span>
+      <h1>Onion services</h1>
+      <p class="page-head__lede">The index grouped by hidden-service host: one card per onion address, with its page count and latest capture.</p>
+    </div>
+    <div class="page-head__actions">
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('search.directory') }}">{{ ui.icon('list') }} Page directory</a>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <div class="segmented" role="tablist" aria-label="Service filter">
+      <a class="segmented__item {{ 'is-active' if not active_all }}" href="{{ url_for('search.services') }}" role="tab" aria-selected="{{ 'false' if active_all else 'true' }}">Alive <span>HTTP 200</span></a>
+      <a class="segmented__item {{ 'is-active' if active_all }}" href="{{ url_for('search.services_all') }}" role="tab" aria-selected="{{ 'true' if active_all else 'false' }}">All services</a>
+    </div>
+    <span class="toolbar__count"><strong>{{ all_count }}</strong> service{% if all_count != 1 %}s{% endif %}</span>
+  </div>
+
+  {% if items %}
+  <div class="directory-grid">
+    {% for svc in items %}
+    <article class="result-card">
+      <div class="result-card__body">
+        <div class="result-card__top">
+          <div class="result-card__title">
+            <h2 class="mono-url" style="font-size: 12.5px; line-height: 1.5;">{{ svc._id }}</h2>
+            <span class="muted" style="font-size: 12.5px;">{{ svc.title or 'Untitled hidden service' }}</span>
+          </div>
+          {% if svc.alive_pages %}{{ ui.status_pill(200) }}{% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>offline</span>{% endif %}
+        </div>
+        <div class="result-card__meta">
+          <span>{{ ui.icon('layers') }} {{ svc.pages }} page{% if svc.pages != 1 %}s{% endif %}{% if active_all %} · {{ svc.alive_pages }} alive{% endif %}</span>
+          <span>{{ ui.icon('clock') }} {{ svc.last_seen|datetimeformat if svc.last_seen else 'Unknown time' }}</span>
+        </div>
+        <div class="result-card__actions">
+          <div class="table-actions">
+            <a class="btn btn--ghost btn--sm" href="{{ url_for('search.report', document_id=svc.document_id|string) }}">{{ ui.icon('flag') }} Report page</a>
+            {% if current_user.is_authenticated %}
+            <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.hs_view', document_id=svc.document_id|string) }}">{{ ui.icon('eye') }} Inspect</a>
+            {% endif %}
+          </div>
+          {% if svc.url %}
+          <a class="link-subtle" href="{{ svc.url }}" target="_blank" rel="noopener noreferrer">Representative page {{ ui.icon('external') }}</a>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% if pagination is defined and pagination %}
+    {{ ui.pager(pagination, 'search.services_all' if active_all else 'search.services') }}
+  {% endif %}
+  {% else %}
+  <div class="empty-state">
+    <span class="empty-state__icon">{{ ui.icon('layers') }}</span>
+    <h2>No services yet</h2>
+    <p>{% if active_all %}No onion hosts have been captured yet.{% else %}No alive onion services yet. Crawl a new onion or check the full service list.{% endif %}</p>
+    <div class="page-head__actions" style="margin-top: 6px;">
+      <a class="btn btn--primary btn--sm" href="{{ url_for('search.add_onion') }}">{{ ui.icon('plus') }} Add onion</a>
+      {% if not active_all %}<a class="btn btn--ghost btn--sm" href="{{ url_for('search.services_all') }}">Show all services</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

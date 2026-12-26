@@ -22,7 +22,8 @@ QUEUE_HIGH_PRIORITY = "high"
 QUEUE_DEFAULT_PRIORITY = "default"
 QUEUE_LOW_PRIORITY = "low"
 # Seed batches run here so single-URL crawls on the high queue are never stuck
-# behind a long crawl.
+# behind a long crawl. High-priority batches go to the first queue.
+QUEUE_BATCH_HIGH = "batch_high"
 QUEUE_BATCH = "batch"
 
 # Redis Database Numbers (for reference, actual values in Settings)

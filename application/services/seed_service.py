@@ -85,6 +85,27 @@ def merge_policy_overrides(values: Dict[str, Any], overrides: Optional[Dict[str,
     return values
 
 
+def canonical_seed_targets(text: str) -> List[Any]:
+    """
+    Extract canonical, deduplicated v3 onion targets from raw seed text.
+
+    Args:
+        text: Pasted or uploaded seed content
+
+    Returns:
+        List of UrlInfo for the crawlable v3 onion URLs, in order
+    """
+    seen: Set[str] = set()
+    targets = []
+    for raw in split_seed_text(text):
+        info = classify_url(raw)
+        if info.kind != UrlKind.ONION or info.url in seen:
+            continue
+        seen.add(info.url)
+        targets.append(info)
+    return targets
+
+
 class SeedService:
     """Preview, commit and requeue seed batches."""
 
@@ -158,6 +179,7 @@ class SeedService:
         submitted_by: str = "admin",
         excluded_urls: Optional[Iterable[str]] = None,
         source_file: Optional[str] = None,
+        priority: str = "normal",
     ) -> str:
         """
         Create a seed batch and queue its first slice.
@@ -216,6 +238,7 @@ class SeedService:
             submitted_by=submitted_by,
             source_file=source_file,
             skipped=dict(skipped),
+            priority=priority,
         )
 
     def requeue(
@@ -264,9 +287,12 @@ class SeedService:
             source_file=original.get("source_file"),
             skipped={},
             requeue_of=str(original["_id"]),
+            priority=original.get("priority") or "normal",
         )
 
-    def _create_batch(self, targets, *, label, labels, policy, preset, source, submitted_by, source_file, skipped, requeue_of=None) -> str:
+    def _create_batch(
+        self, targets, *, label, labels, policy, preset, source, submitted_by, source_file, skipped, requeue_of=None, priority="normal"
+    ) -> str:
         now = datetime.utcnow()
         batch_id = self.batches.create(
             {
@@ -276,6 +302,7 @@ class SeedService:
                 "submitted_by": submitted_by,
                 "policy": policy.to_dict(),
                 "preset": preset,
+                "priority": priority if priority in ("normal", "high") else "normal",
                 "status": "queued",
                 "stop_reason": None,
                 "error": None,

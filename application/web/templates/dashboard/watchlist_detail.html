@@ -1,0 +1,149 @@
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% set w = watchlist %}
+{% block title %}{{ w.name }} — Watchlist — Poopak Admin{% endblock %}
+{% block page_title %}Watchlist{% endblock %}
+{% block page_subtitle %}{{ w.name }}{% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div style="min-width: 0;">
+    <a class="link-subtle" href="{{ url_for('dashboard.watchlists') }}">{{ ui.icon('arrow-left') }} Watchlists</a>
+    <h1 style="margin-top: 10px; overflow-wrap: anywhere;">{{ w.name }}</h1>
+    <div class="job-meta">
+      {% if w.enabled %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>enabled</span>{% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>paused</span>{% endif %}
+      <span class="mono-label">every {{ w.interval_minutes }} min</span>
+      <span class="mono-label">{{ w.target_count|default(0) }} target{% if w.target_count|default(0) != 1 %}s{% endif %}</span>
+      <span class="mono-label">{{ event_count|default(0) }} event{% if event_count|default(0) != 1 %}s{% endif %}</span>
+      {% for tag in w.labels|default([]) %}<span class="chip">{{ tag }}</span>{% endfor %}
+    </div>
+  </div>
+  <div class="page-title-row__actions toolbar">
+    <form method="post" action="{{ url_for('dashboard.watchlist_run', watchlist_id=w._id|string) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--primary btn--sm" type="submit">{{ ui.icon('zap') }} Run now</button>
+    </form>
+    <form method="post" action="{{ url_for('dashboard.watchlist_toggle', watchlist_id=w._id|string) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--ghost btn--sm" type="submit">{{ ui.icon('clock') }} {{ 'Pause' if w.enabled else 'Enable' }}</button>
+    </form>
+    <form method="post" action="{{ url_for('dashboard.watchlist_delete', watchlist_id=w._id|string) }}" data-confirm="Delete this watchlist and its stored state and events?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--danger-ghost btn--sm" type="submit">{{ ui.icon('x-circle') }} Delete</button>
+    </form>
+  </div>
+</div>
+
+<section class="panel" style="margin-bottom: 16px;">
+  <div class="panel__head">
+    <div>
+      <span class="eyebrow">Run state</span>
+      <h3>Monitoring schedule</h3>
+    </div>
+    <span class="mono-label">depth 0 · screenshots off</span>
+  </div>
+  <dl class="definition-grid">
+    <div class="definition-item"><dt>Next check</dt><dd>{{ w.next_run_at|datetimeformat if w.next_run_at else '—' }}</dd></div>
+    <div class="definition-item"><dt>Last check</dt><dd>{% if w.last_run_at %}{{ w.last_run_at|datetimeformat }}{% else %}never{% endif %}{% if w.last_trigger %} ({{ w.last_trigger }}){% endif %}</dd></div>
+    <div class="definition-item"><dt>Last status</dt><dd>{{ w.last_status|default('—') }}</dd></div>
+    <div class="definition-item"><dt>Last batch</dt><dd>{% if w.last_batch_id %}<a class="link" href="{{ url_for('dashboard.job_detail', batch_id=w.last_batch_id|string) }}">Open watcher</a>{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+    <div class="definition-item"><dt>Last evaluation</dt><dd>{% if w.last_eval_at %}{{ w.last_eval_at|datetimeformat }} · {{ w.last_checked|default(0) }} checked · {{ w.last_events|default(0) }} changes{% else %}<span class="muted">not evaluated yet</span>{% endif %}</dd></div>
+    <div class="definition-item"><dt>Created</dt><dd>{{ w.created_at|datetimeformat if w.created_at else '—' }} · {{ w.created_by|default('admin') }}</dd></div>
+  </dl>
+</section>
+
+<div class="stack" style="margin-bottom: 16px;">
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Target state</span>
+        <h3>Watched targets</h3>
+      </div>
+      <span class="mono-label">{{ states|length }} stored</span>
+    </div>
+    {% if states %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>URL</th><th>Status</th><th>Title</th><th>Hash</th><th>Links</th><th>Checked</th><th>Last event</th></tr></thead>
+        <tbody>
+          {% for st in states %}
+          <tr>
+            <td><code class="mono-url">{{ st.url }}</code></td>
+            <td>{{ ui.status_pill(st.status) }}</td>
+            <td style="font-size: 12.5px;">{{ st.title|default('—')|limitbody(60) if st.title else '—' }}</td>
+            <td class="mono-sm">{{ st.content_hash|default('—') }}</td>
+            <td class="mono-sm">{{ st.links_count|default(0) }}</td>
+            <td class="mono-sm">{{ st.checked_at|datetimeformat if st.checked_at else '—' }}</td>
+            <td>
+              {% if st.last_event_kind == 'baseline' %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>baseline</span>
+              {% elif st.last_event_kind == 'appeared' %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>appeared</span>
+              {% elif st.last_event_kind == 'disappeared' %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>disappeared</span>
+              {% elif st.last_event_kind == 'changed' %}<span class="status-pill status-pill--warn"><span class="status-dot"></span>changed</span>
+              {% else %}<span class="muted">—</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted" style="font-size: 13px;">No stored state yet — the first run records the baseline.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">History</span>
+        <h3>Change events</h3>
+      </div>
+      <span class="mono-label">latest 50</span>
+    </div>
+      {% if events %}
+      <div class="table-wrap">
+        <table class="data-table" style="min-width: 280px;">
+          <thead><tr><th>Detected</th><th>Kind</th><th>URL</th><th>Detail</th></tr></thead>
+          <tbody>
+            {% for e in events %}
+            <tr>
+              <td class="mono-sm">{{ e.detected_at|datetimeformat if e.detected_at else '—' }}</td>
+              <td>
+                {% if e.kind == 'appeared' %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>appeared</span>
+                {% elif e.kind == 'disappeared' %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>disappeared</span>
+                {% elif e.kind == 'changed' %}<span class="status-pill status-pill--warn"><span class="status-dot"></span>changed</span>
+                {% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>{{ e.kind }}</span>{% endif %}
+              </td>
+              <td><code class="mono-url">{{ e.url }}</code></td>
+              <td style="font-size: 12px; overflow-wrap: anywhere;">{{ e.detail }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="muted" style="font-size: 12.5px;">No changes detected yet.</p>
+      {% endif %}
+  </section>
+</div>
+
+<details class="details-card">
+  <summary>Edit watchlist <span class="mono-label">name, targets, interval, enabled</span>{{ ui.icon('chevron-right') }}</summary>
+  <div class="details-card__body">
+    <form class="form-stack" method="POST" action="{{ url_for('dashboard.watchlist_edit', watchlist_id=w._id|string) }}">
+      {{ edit_form.csrf_token() }}
+      <div class="form-row">
+        <div class="field"><label for="name">Watchlist name</label>{{ edit_form.name(class="input", id="name") }}</div>
+        <div class="field"><label for="labels">Tags</label>{{ edit_form.labels(class="input", id="labels") }}</div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label for="interval_minutes">Check every (minutes)</label>{{ edit_form.interval_minutes(class="input", id="interval_minutes") }}</div>
+        <div class="field">
+          <span class="field__label">State</span>
+          <label class="checkbox">{{ edit_form.enabled() }}<span>Enabled</span></label>
+        </div>
+      </div>
+      <div class="field"><label for="targets">Onion URLs to watch</label>{{ edit_form.targets(class="textarea input--mono", id="targets", rows="6") }}</div>
+      <div>{{ edit_form.submit_save(class="btn btn--primary") }}</div>
+    </form>
+  </div>
+</details>
+{% endblock %}

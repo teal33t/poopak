@@ -525,3 +525,45 @@ def elasticsearch_health(search_service: SearchService = None) -> Response:
             "error": str(e),
             "message": "Error checking Elasticsearch health"
         }), HTTP_SERVER_ERROR
+
+@searchbp.route("/services/", methods=["GET"])
+@searchbp.route("/services/<int:page_number>", methods=["GET"])
+@login_required
+@inject_services("search_service", "settings")
+def services(page_number: int = 1, search_service: SearchService = None, settings: Settings = None) -> str:
+    """Directory grouped by onion service host (alive pages only)."""
+    search_form = SearchForm()
+    try:
+        groups, all_count = search_service.get_service_directory(page_number, settings.ITEMS_PER_PAGE, alive_only=True)
+        pagination = create_pagination(page_number, settings.ITEMS_PER_PAGE, all_count)
+        return render_template("services.html", services=groups, pagination=pagination, search_form=search_form, all_count=all_count)
+    except DatabaseConnectionError as e:
+        logger.error(f"Database error loading services page {page_number}: {str(e)}")
+        flash("Error loading services", "error")
+        return render_template("services.html", search_form=search_form, all_count=0)
+    except Exception as e:
+        logger.error(f"Unexpected error loading services page {page_number}: {str(e)}")
+        flash("An unexpected error occurred", "error")
+        return render_template("services.html", search_form=search_form, all_count=0)
+
+
+@searchbp.route("/services/all", methods=["GET"])
+@searchbp.route("/services/all/<int:page_number>", methods=["GET"])
+@login_required
+@inject_services("search_service", "settings")
+def services_all(page_number: int = 1, search_service: SearchService = None, settings: Settings = None) -> str:
+    """Directory grouped by onion service host (all capture statuses)."""
+    search_form = SearchForm()
+    try:
+        groups, all_count = search_service.get_service_directory(page_number, settings.ITEMS_PER_PAGE, alive_only=False)
+        pagination = create_pagination(page_number, settings.ITEMS_PER_PAGE, all_count)
+        return render_template("services.html", services=groups, pagination=pagination, search_form=search_form, all_count=all_count, is_all=True)
+    except DatabaseConnectionError as e:
+        logger.error(f"Database error loading services page {page_number}: {str(e)}")
+        flash("Error loading services", "error")
+        return render_template("services.html", search_form=search_form, all_count=0, is_all=True)
+    except Exception as e:
+        logger.error(f"Unexpected error loading services page {page_number}: {str(e)}")
+        flash("An unexpected error occurred", "error")
+        return render_template("services.html", search_form=search_form, all_count=0, is_all=True)
+
