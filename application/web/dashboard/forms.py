@@ -13,8 +13,8 @@ from wtforms import BooleanField, DateField, SubmitField, TextAreaField, validat
 class RangeStats(FlaskForm):
     """Form for selecting date range for statistics."""
     
-    from_dt = DateField("From Date", format="%m/%d/%Y")
-    to_dt = DateField("To Date", format="%m/%d/%Y")
+    from_dt = DateField("From Date", format="%Y-%m-%d", render_kw={"type": "date"})
+    to_dt = DateField("To Date", format="%Y-%m-%d", render_kw={"type": "date"})
     submit = SubmitField("Get")
     
     def validate(self, extra_validators=None):

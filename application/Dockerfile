@@ -5,11 +5,17 @@ FROM python:3.8-slim as base
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/
 
 # Install system dependencies
+# gcc/libcurl/ssl headers are required to build pycurl (no py3.8 wheel)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    gcc \
+    libc6-dev \
+    libcurl4-openssl-dev \
+    libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user
@@ -34,7 +40,7 @@ RUN chmod +x /wait
 COPY --chown=appuser:appuser . .
 
 # Create necessary directories
-RUN mkdir -p /application/files/exif && \
+RUN mkdir -p /application/files/exif /application/files/screenshots /application/files/seeds && \
     chown -R appuser:appuser /application
 
 # Switch to non-root user
@@ -62,7 +68,7 @@ RUN chmod +x /wait
 COPY --chown=appuser:appuser . .
 
 # Create necessary directories
-RUN mkdir -p /application/files/exif && \
+RUN mkdir -p /application/files/exif /application/files/screenshots /application/files/seeds && \
     chown -R appuser:appuser /application
 
 # Switch to non-root user

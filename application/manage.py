@@ -216,6 +216,10 @@ def reindex_elasticsearch(batch_size: int) -> None:
 
 # Register command groups and commands
 cli.add_command(workers)
+cli.add_command(run_panel_worker)
+cli.add_command(run_app_worker)
+cli.add_command(run_detector_worker)
+cli.add_command(run_crawler_worker)
 cli.add_command(reindex_elasticsearch)
 
 

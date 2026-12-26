@@ -1,0 +1,106 @@
+# Local deployment override for /opt/poopak on teal33t.space.
+# Host ports 80/443 belong to the shared Caddy (wordpress-caddy-1).
+# nginx stays bound to localhost for debugging and joins wordpress_default
+# as `poopak`, so Caddy reaches it as poopak:80 (same pattern as s2studio).
+volumes:
+  app_files:
+    driver: local
+    name: onion-crawler-files-prod
+
+networks:
+  caddy_net:
+    external: true
+    name: wordpress_default
+
+services:
+  server:
+    ports: !override
+      - "127.0.0.1:8081:80"
+    networks:
+      app-tier: {}
+      caddy_net:
+        aliases:
+          - poopak
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:80/ || exit 1"]
+
+  # bitnami/redis:7.2 was removed from Docker Hub (Bitnami image archival);
+  # run the official redis image with the same password and limits.
+  redis:
+    image: redis:7.2
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:-changeme123}
+      - --rename-command
+      - FLUSHDB
+      - ""
+      - --rename-command
+      - FLUSHALL
+      - ""
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - allkeys-lru
+    volumes: !override
+      - redis_data:/data
+    mem_limit: 384m
+
+  mongodb:
+    mem_limit: 512m
+
+  elasticsearch:
+    mem_limit: 1400m
+
+  splash:
+    mem_limit: 1024m
+
+  spacy:
+    mem_limit: 1280m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost/models || exit 1"]
+
+  torpool:
+    image: poopak-torpool:local
+    build:
+      context: ./torpool
+    # The base `internal` network has no gateway; Tor needs egress to reach
+    # the Tor network, so it also joins the bridge network.
+    networks:
+      internal: {}
+      app-tier: {}
+    mem_limit: 512m
+
+  web-app:
+    volumes:
+      - app_files:/application/files
+    mem_limit: 512m
+
+  crawler-worker:
+    volumes:
+      - app_files:/application/files
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "grep -qa run_crawler_worker /proc/1/cmdline || exit 1"]
+
+  detector-worker:
+    volumes:
+      - app_files:/application/files
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "grep -qa run_detector_worker /proc/1/cmdline || exit 1"]
+
+  app-worker:
+    volumes:
+      - app_files:/application/files
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "grep -qa run_app_worker /proc/1/cmdline || exit 1"]
+
+  panel-worker:
+    volumes:
+      - app_files:/application/files
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "grep -qa run_panel_worker /proc/1/cmdline || exit 1"]

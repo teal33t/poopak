@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 
 @dashboardbp.route("/hs/<document_id>", methods=["GET"])
+@login_required
 @inject_crawler_service
 def hs_view(document_id: str = "1", crawler_service: CrawlerService = None) -> Union[str, tuple]:
     """
@@ -75,6 +76,7 @@ def hs_view(document_id: str = "1", crawler_service: CrawlerService = None) -> U
 
 @dashboardbp.route("/hs_directory/", methods=["GET"])
 @dashboardbp.route("/hs_directory/<int:page_number>", methods=["GET"])
+@login_required
 @inject_services("crawler_service", "settings")
 def hs_directory(page_number: int = 1, crawler_service: CrawlerService = None, settings: Settings = None) -> Union[str, tuple]:
     """
@@ -140,14 +142,117 @@ def detect_subjects(document_id: str) -> Response:
 
 @dashboardbp.route("/statistics", methods=["GET", "POST"])
 @login_required
-def statistics() -> Optional[str]:
-    pass
+def statistics() -> str:
+    search_form = SearchForm()
+    status_breakdown = []
+    top_hosts = []
+    latest_docs = []
+    total_docs = alive_docs = unique_hosts = 0
+    last_crawled = None
+
+    try:
+        document_repository = current_app.document_repository
+        status_breakdown = oss.get_requests_stats_all()
+        total_docs = document_repository.count()
+        alive_docs = document_repository.count({"status": HTTP_OK})
+        hostnames = document_repository.collection.distinct("netloc")
+        unique_hosts = len([host for host in hostnames if host])
+        latest_docs = document_repository.find_latest(limit=8)
+        last_crawled = document_repository.get_last_crawled_time()
+        top_hosts = list(
+            document_repository.collection.aggregate(
+                [
+                    {"$match": {"netloc": {"$nin": [None, ""]}}},
+                    {"$group": {"_id": "$netloc", "count": {"$sum": 1}}},
+                    {"$sort": {"count": -1, "_id": 1}},
+                    {"$limit": 10},
+                ]
+            )
+        )
+    except Exception as e:
+        logger.error(f"Error retrieving statistics: {str(e)}")
+        flash("Error retrieving statistics", "error")
+
+    return render_template(
+        "dashboard/statistics.html",
+        search_form=search_form,
+        status_breakdown=status_breakdown,
+        top_hosts=top_hosts,
+        latest_docs=latest_docs,
+        total_docs=total_docs,
+        alive_docs=alive_docs,
+        unique_hosts=unique_hosts,
+        last_crawled=last_crawled,
+    )
 
 
 @dashboardbp.route("/settings", methods=["GET", "POST"])
 @login_required
-def settings() -> Optional[str]:
-    pass
+@inject_services("settings")
+def settings(settings: Settings = None) -> str:
+    from application.config import constants as app_constants
+
+    search_form = SearchForm()
+
+    runtime_sections = [
+        {
+            "title": "Application",
+            "eyebrow": "Runtime",
+            "icon": "server",
+            "items": [
+                ("Environment", settings.ENVIRONMENT),
+                ("App version", settings.APP_VERSION),
+                ("Pagination", f"{settings.ITEMS_PER_PAGE} items / page"),
+                ("Captcha", "Enabled" if settings.CAPTCHA_ENABLE else "Disabled"),
+                ("Localhost mode", "Enabled" if settings.LOCALHOST else "Disabled"),
+                ("Error tracking", "Enabled" if settings.ERROR_TRACKING_ENABLED else "Disabled"),
+            ],
+        },
+        {
+            "title": "Data stores",
+            "eyebrow": "Storage",
+            "icon": "database",
+            "items": [
+                ("MongoDB host", f"{settings.MONGODB_HOST}:{settings.MONGODB_PORT}"),
+                ("MongoDB database", settings.MONGODB_DATABASE),
+                ("Redis", f"{settings.REDIS_HOST}:{settings.REDIS_PORT}"),
+                ("Elasticsearch", "Enabled" if settings.ELASTICSEARCH_ENABLED else "Disabled"),
+                ("Elasticsearch hosts", settings.ELASTICSEARCH_HOSTS),
+                ("Elasticsearch index", settings.ELASTICSEARCH_INDEX),
+                ("Elasticsearch timeout", f"{settings.ELASTICSEARCH_TIMEOUT}s"),
+            ],
+        },
+        {
+            "title": "Crawler services",
+            "eyebrow": "Network",
+            "icon": "globe",
+            "items": [
+                ("Tor proxy", f"{settings.TOR_POOL_URL}:{settings.TOR_POOL_PORT}"),
+                ("Spacy service", settings.SPACY_SERVER_URL),
+                ("Screenshot dir", settings.SCREENSHOT_UPLOAD_DIR),
+                ("Seed upload dir", settings.SEED_UPLOAD_DIR),
+                ("EXIF dir", settings.EXIF_PATH),
+            ],
+        },
+    ]
+
+    policy_items = [
+        ("Request timeout", f"{app_constants.REQUEST_TIMEOUT}s"),
+        ("Connection timeout", f"{app_constants.CONNECTION_TIMEOUT}s"),
+        ("HTTP request timeout", f"{app_constants.HTTP_REQUEST_TIMEOUT}s"),
+        ("Max retries", app_constants.MAX_TRY_COUNT),
+        ("Default crawl depth", app_constants.DEFAULT_CRAWL_DEPTH),
+        ("Max crawl depth", app_constants.MAX_CRAWL_DEPTH),
+        ("Job TTL", f"{app_constants.JOB_TTL}s"),
+        ("Max page size", app_constants.MAX_PAGE_SIZE),
+    ]
+
+    return render_template(
+        "dashboard/settings.html",
+        search_form=search_form,
+        runtime_sections=runtime_sections,
+        policy_items=policy_items,
+    )
 
 
 def _extract_onions_from_file(file_path: str) -> List[str]:
@@ -368,14 +473,14 @@ def dashboard(crawler_service: CrawlerService = None) -> Union[str, Response]:
         flash("Error retrieving dashboard data", "error")
         last_200 = []
         last_all = []
-        status_count = {}
+        status_count = []
 
     except Exception as e:
         logger.error(f"Unexpected error retrieving dashboard data: {str(e)}")
         flash("An unexpected error occurred", "error")
         last_200 = []
         last_all = []
-        status_count = {}
+        status_count = []
 
     # Handle search form submission
     search_redirect = _handle_search_form(search_form)
