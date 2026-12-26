@@ -139,6 +139,8 @@ def api_seeds():
     text = "\n".join(str(url) for url in urls[:200000])
     raw_policy = payload.get("policy") if isinstance(payload.get("policy"), dict) else {}
     policy = CrawlPolicy.from_dict(raw_policy)
+    if policy.follow_clearnet:
+        return _error(400, "clearnet_not_allowed", "Clearnet crawling is not available through the API; keep follow_clearnet false")
     errors = policy.validate()
     if errors:
         return _error(400, "invalid_policy", "; ".join(errors))

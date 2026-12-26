@@ -331,6 +331,9 @@ class ElasticsearchService:
 
         Returns:
             Tuple of (list of matching documents, total count)
+
+        Raises:
+            Exception: On a query error, so callers can fall back to MongoDB
         """
         if not self.is_available():
             logger.warning("Cannot search: Elasticsearch unavailable")
@@ -399,8 +402,10 @@ class ElasticsearchService:
             return documents, total_count
 
         except Exception as e:
+            # Re-raise: SearchService catches this and falls back to MongoDB.
+            # Returning ([], 0) here would silently show zero results instead.
             logger.error(f"Error executing search query '{query}': {e}")
-            return [], 0
+            raise
 
     def bulk_index(self, documents: List[Dict[str, Any]], batch_size: int = 1000) -> int:
         """

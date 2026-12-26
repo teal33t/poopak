@@ -23,6 +23,7 @@ from application.services.search_filters import (
     filter_query_params,
     filter_query_string,
     filters_from_args,
+    safe_next_url,
 )
 from application.web.services.search_service import SearchService
 
@@ -173,10 +174,7 @@ def saved_searches(saved_search_service=None) -> str:
 
 
 def _safe_next_url(fallback: str) -> str:
-    next_url = request.form.get("next") or ""
-    if next_url.startswith("/") and not next_url.startswith("//"):
-        return next_url
-    return fallback
+    return safe_next_url(request.form.get("next"), fallback)
 
 
 @searchbp.route("/saved/save", methods=["POST"])

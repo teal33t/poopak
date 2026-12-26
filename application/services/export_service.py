@@ -226,7 +226,6 @@ class ExportService:
                     "pattern": f"[url:value = 'http://{onion}/']",
                     "pattern_type": "stix",
                     "valid_from": stamp,
-                    "indicator_types": ["unknown"],
                     "labels": (["tor-onion-service"] + labels)[:10],
                     "x_poopak_batch_id": str(oid),
                     "x_poopak_onion_host": onion,
