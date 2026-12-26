@@ -18,6 +18,7 @@ When Playwright is unavailable entirely, callers degrade to static HTML (crawl)
 or Splash (archive) and report the engine actually used.
 """
 
+import base64
 import logging
 import queue
 import re
@@ -31,9 +32,11 @@ from urllib.parse import urlencode, urlsplit
 import requests
 
 from application.config.constants import DEFAULT_USER_AGENT, HTTP_OK, SPLASH_HOST, SPLASH_PORT
+from application.crawler.url_policy import UrlKind, classify_url
 
 logger = logging.getLogger(__name__)
 
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 JS_RENDER_MODES = ("auto", "always", "off")
 RENDER_WAIT_MS = 750
 NAVIGATION_TIMEOUT_CAP = 45
@@ -141,36 +144,82 @@ def build_splash_url(endpoint: str, url: str, settings=None, timeout: int = 45, 
         "proxy": f"socks5://{tor_host}:{int(tor_port)}",
         "timeout": max(5, int(timeout)),
         "wait": 1.0,
+        # Splash's AllowedDomainsMiddleware treats this as a regex fragment
+        # with subdomains allowed: "onion" matches every host ending in .onion
+        # and drops clearnet subresources.
+        "allowed_domains": "onion",
     }
     if extra:
         params.update(extra)
     return f"http://{SPLASH_HOST}:{SPLASH_PORT}/{endpoint.lstrip('/')}?{urlencode(params)}"
 
 
+def parse_splash_result(data, url: str, screenshot: bool = False) -> RenderResult:
+    """
+    Validate a Splash ``render.json`` payload and build a RenderResult.
+
+    Rejects renders whose final page left the onion network so a JS redirect to
+    clearnet can never be stored as an onion page.
+    """
+    if not isinstance(data, dict):
+        raise RenderUnavailable("Splash returned an unexpected JSON payload")
+    final_url = str(data.get("url") or url)
+    if classify_url(final_url).kind != UrlKind.ONION:
+        raise RenderUnavailable(f"Splash ended on a non-onion URL: {final_url[:160]}")
+    html = str(data.get("html") or "")
+    if not html.strip():
+        raise RenderUnavailable("Splash returned no HTML")
+    png = None
+    if screenshot and data.get("png"):
+        raw = str(data["png"])
+        if raw.startswith("data:"):
+            raw = raw.split(",", 1)[-1]
+        try:
+            candidate = base64.b64decode(raw)
+        except Exception:
+            candidate = b""
+        if candidate.startswith(PNG_MAGIC):
+            png = candidate
+        else:
+            logger.warning(f"Splash returned no valid PNG for {url}")
+    return RenderResult(
+        url=url,
+        final_url=final_url,
+        engine="splash",
+        html=html[:MAX_ARCHIVE_HTML_BYTES],
+        png=png,
+        pdf=None,
+    )
+
+
 def render_with_splash(url: str, settings=None, timeout: int = 45, screenshot: bool = False, pdf: bool = False) -> RenderResult:
     """Fetch rendered DOM (and optionally a full-page PNG) from Splash."""
-    html_url = build_splash_url("render.html", url, settings, timeout)
-    try:
-        response = requests.get(html_url, timeout=int(timeout) + 20)
-    except Exception as exc:
-        raise RenderUnavailable(f"Splash render.html failed: {exc}") from exc
-    if response.status_code != HTTP_OK or not response.text.strip():
-        raise RenderUnavailable(f"Splash render.html returned HTTP {response.status_code}")
-    html = response.text[:MAX_ARCHIVE_HTML_BYTES]
-    png = None
+    if classify_url(url).kind != UrlKind.ONION:
+        raise RenderUnavailable("Only v3 onion URLs can be rendered")
+    extra = {"html": 1}
     if screenshot:
-        png_url = build_splash_url("render.png", url, settings, timeout, extra={"full": 1})
+        extra["png"] = 1
+    render_url = build_splash_url("render.json", url, settings, timeout, extra=extra)
+    try:
+        response = requests.get(render_url, timeout=int(timeout) + 20)
+    except Exception as exc:
+        raise RenderUnavailable(f"Splash render.json failed: {exc}") from exc
+    if response.status_code != HTTP_OK:
+        detail = ""
         try:
-            image = requests.get(png_url, timeout=int(timeout) + 20)
-            if image.status_code == HTTP_OK and image.content.startswith(b"\x89PNG\r\n\x1a\n"):
-                png = image.content
-            else:
-                logger.warning(f"Splash render.png returned no PNG for {url} (HTTP {image.status_code})")
-        except Exception as exc:
-            logger.warning(f"Splash screenshot failed for {url}: {exc}")
+            payload = response.json()
+            detail = str((payload or {}).get("description") or "")[:160]
+        except Exception:
+            detail = response.text[:160]
+        raise RenderUnavailable(f"Splash render.json returned HTTP {response.status_code}: {detail}")
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise RenderUnavailable("Splash render.json returned invalid JSON") from exc
+    result = parse_splash_result(data, url, screenshot=screenshot)
     if pdf:
         logger.info(f"PDF archive unavailable from Splash for {url}; Playwright was not usable")
-    return RenderResult(url=url, final_url=url, engine="splash", html=html, png=png, pdf=None)
+    return result
 
 
 # ---- Playwright renderer --------------------------------------------------
@@ -376,6 +425,10 @@ def render_page(
     Raises:
         RenderUnavailable: When neither engine produced HTML
     """
+    info = classify_url(url)
+    if info.kind != UrlKind.ONION or not info.url:
+        raise RenderUnavailable("Only v3 onion URLs can be rendered")
+    url = info.url
     playwright_error: Optional[str] = None
     if settings is None or getattr(settings, "PLAYWRIGHT_ENABLED", True):
         try:

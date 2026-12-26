@@ -7,9 +7,10 @@ the rendered DOM (``.html``), a full-page screenshot (``.png``) and a PDF
 headless Chromium lives in the crawler image; the admin UI enqueues one job per
 document and polls the request on page reload.
 
-Archives are served from ``/archives/<file>`` behind the admin login. HTML and
-PDF are downloaded as attachments (untrusted page content must never render on
-the Poopak origin with an admin session), while PNG previews are inline.
+Archives are served from ``/archives/<file>`` behind the admin login. HTML is
+always downloaded as an attachment with a sandbox CSP (untrusted page content
+must never render on the Poopak origin with an admin session); PDFs are inline
+with a sandbox CSP (``?download=1`` forces download); PNG previews are inline.
 """
 
 import hashlib
@@ -83,15 +84,22 @@ def enqueue_archive(document_id: str, database, queue_factory: QueueFactory, set
     )
     if result.matched_count == 0:
         return False
-    queue = queue_factory.get_queue(WorkerType.CRAWLER, QUEUE_HIGH_PRIORITY)
-    queue.enqueue_call(
-        func=archive_document,
-        args=(str(oid),),
-        timeout=ARCHIVE_TIMEOUT_SECONDS + 120,
-        result_ttl=JOB_RESULT_TTL,
-        failure_ttl=86400,
-        description=f"poopak archive {oid}",
-    )
+    try:
+        queue = queue_factory.get_queue(WorkerType.CRAWLER, QUEUE_HIGH_PRIORITY)
+        queue.enqueue_call(
+            func=archive_document,
+            args=(str(oid),),
+            timeout=ARCHIVE_TIMEOUT_SECONDS + 120,
+            result_ttl=JOB_RESULT_TTL,
+            failure_ttl=86400,
+            description=f"poopak archive {oid}",
+        )
+    except Exception:
+        database["documents"].update_one(
+            {"_id": oid, "archive_status": STATUS_QUEUED},
+            {"$set": {"archive_status": STATUS_FAILED, "archive_error": "Could not queue the archive job"}},
+        )
+        raise
     return True
 
 
