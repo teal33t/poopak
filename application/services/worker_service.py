@@ -9,7 +9,7 @@ import logging
 from typing import Optional
 
 from redis import Redis
-from rq import Connection, Worker
+from rq import Queue, Worker
 
 from application.config import Settings
 from application.config.constants import QUEUE_HIGH_PRIORITY
@@ -70,6 +70,7 @@ class WorkerService:
                 host=self._settings.REDIS_HOST,
                 port=self._settings.REDIS_PORT,
                 db=db_number,
+                password=self._settings.REDIS_PASSWORD or None,
                 decode_responses=False,
                 socket_connect_timeout=5,
                 socket_timeout=5,
@@ -79,11 +80,11 @@ class WorkerService:
             redis_connection.ping()
             logger.info(f"Successfully connected to Redis for {worker_type.name} worker")
 
-            # Start worker with connection context
-            with Connection(redis_connection):
-                worker = Worker(queue_name)
-                logger.info(f"{worker_type.name} worker started, processing jobs...")
-                worker.work()
+            # Start worker for the configured queue
+            queue = Queue(queue_name, connection=redis_connection)
+            worker = Worker(queue)
+            logger.info(f"{worker_type.name} worker started, processing jobs...")
+            worker.work()
 
         except Exception as e:
             logger.error(f"Failed to start {worker_type.name} worker: {str(e)}", exc_info=True)

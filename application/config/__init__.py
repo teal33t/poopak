@@ -7,6 +7,7 @@ variables with sensible defaults.
 
 import os
 from typing import Dict
+from urllib.parse import quote
 
 
 class Settings:
@@ -28,9 +29,10 @@ class Settings:
     # MongoDB Configuration
     MONGODB_HOST: str = os.getenv("MONGODB_HOST", "mongodb")
     MONGODB_PORT: int = int(os.getenv("MONGODB_PORT", "27017"))
-    MONGODB_USERNAME: str = os.getenv("MONGODB_USERNAME", "admin")
-    MONGODB_PASSWORD: str = os.getenv("MONGODB_PASSWORD", "123qwe")
+    MONGODB_USERNAME: str = os.getenv("MONGODB_USERNAME", os.getenv("MONGO_ROOT_USER", "admin"))
+    MONGODB_PASSWORD: str = os.getenv("MONGODB_PASSWORD", os.getenv("MONGO_ROOT_PASSWORD", "123qwe"))
     MONGODB_DATABASE: str = os.getenv("MONGODB_DATABASE", "crawler")
+    REDIS_PASSWORD: str = os.getenv("REDIS_PASSWORD", "")
 
     # Flask Application Configuration
     SECRET_KEY: str = os.getenv("SECRET_KEY", "change-this-to-a-random-secret-key")
@@ -61,7 +63,7 @@ class Settings:
     ERROR_TRACKING_ENABLED: bool = os.getenv("ERROR_TRACKING_ENABLED", "False").lower() == "true"
     SENTRY_DSN: str = os.getenv("SENTRY_DSN", "")
     SENTRY_TRACES_SAMPLE_RATE: float = float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "0.1"))
-    ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")
+    ENVIRONMENT: str = os.getenv("ENVIRONMENT", os.getenv("FLASK_ENV", "development"))
     APP_VERSION: str = os.getenv("APP_VERSION", "1.0.0")
 
     # Elasticsearch Configuration
@@ -91,7 +93,8 @@ class Settings:
         Returns:
             Redis connection string
         """
-        return f"redis://{self.REDIS_HOST}:{self.REDIS_PORT}"
+        credentials = f":{quote(self.REDIS_PASSWORD, safe='')}@" if self.REDIS_PASSWORD else ""
+        return f"redis://{credentials}{self.REDIS_HOST}:{self.REDIS_PORT}"
 
     @property
     def upload_directories(self) -> Dict[str, str]:

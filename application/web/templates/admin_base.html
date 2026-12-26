@@ -1,0 +1,103 @@
+{% import "_ui.html" as ui %}
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Admin — Poopak{% endblock %}</title>
+  <meta name="theme-color" content="#05080f">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" type="image/png" sizes="64x64" href="{{ url_for('static', filename='images/favicon-2026.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script>try{var t=localStorage.getItem('poopak-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}</script>
+</head>
+<body class="admin-body">
+<a class="skip-link" href="#admin-main">Skip to content</a>
+<div class="ambient" aria-hidden="true">
+  <span class="ambient__glow ambient__glow--a"></span>
+  <span class="ambient__glow ambient__glow--b"></span>
+</div>
+
+<div class="admin-shell">
+  <aside class="sidebar" id="admin-sidebar" aria-label="Admin navigation">
+    <div class="sidebar__head">
+      <a class="brand" href="{{ url_for('dashboard.dashboard') }}" aria-label="Poopak admin">
+        <span class="brand__mark"><img src="{{ url_for('static', filename='images/poopak-mark.png') }}" alt=""></span>
+        <span class="brand__text"><strong>Poopak</strong><small>Admin console</small></span>
+      </a>
+      <button type="button" class="icon-btn sidebar__close" data-menu-toggle aria-label="Close navigation">{{ ui.icon('x') }}</button>
+    </div>
+
+    <div class="sidebar__section-label">Operations</div>
+    <nav class="side-nav" aria-label="Operations">
+      <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.dashboard' }}" href="{{ url_for('dashboard.dashboard') }}">{{ ui.icon('activity') }} Dashboard</a>
+      <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.upload_seed' }}" href="{{ url_for('dashboard.upload_seed') }}">{{ ui.icon('upload') }} Upload seed</a>
+      <a class="side-nav__link {{ 'is-active' if request.endpoint == 'scanner.scanner_overview' }}" href="{{ url_for('scanner.scanner_overview') }}">{{ ui.icon('radar') }} Scanner</a>
+    </nav>
+
+    <div class="sidebar__section-label">Data</div>
+    <nav class="side-nav" aria-label="Data">
+      <a class="side-nav__link {{ 'is-active' if request.endpoint in ['dashboard.hs_directory', 'dashboard.hs_view'] }}" href="{{ url_for('dashboard.hs_directory') }}">{{ ui.icon('database') }} Hidden services</a>
+      <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.statistics' }}" href="{{ url_for('dashboard.statistics') }}">{{ ui.icon('chart') }} Statistics</a>
+    </nav>
+
+    <div class="sidebar__section-label">System</div>
+    <nav class="side-nav" aria-label="System">
+      <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.settings' }}" href="{{ url_for('dashboard.settings') }}">{{ ui.icon('settings') }} Settings</a>
+      <a class="side-nav__link side-nav__link--public" href="{{ url_for('search.index') }}">{{ ui.icon('globe') }} Public site</a>
+    </nav>
+
+    <div class="sidebar__foot">
+      <div class="user-card">
+        <span class="user-card__avatar">{{ ((current_user.get_id() or 'A')[:1])|upper }}</span>
+        <div>
+          <strong>{{ current_user.get_id() or 'admin' }}</strong>
+          <small>Administrator</small>
+        </div>
+        <a class="icon-btn" href="{{ url_for('auth.logout') }}" title="Sign out" aria-label="Sign out">{{ ui.icon('log-out') }}</a>
+      </div>
+    </div>
+  </aside>
+  <div class="sidebar-backdrop" data-menu-backdrop></div>
+
+  <div class="admin-main" id="admin-main">
+    <header class="admin-topbar">
+      <button type="button" class="icon-btn nav-toggle" data-menu-toggle aria-label="Open navigation" aria-expanded="false">{{ ui.icon('menu') }}</button>
+      <div class="admin-topbar__title">
+        {% block page_title %}Admin{% endblock %}
+        <small>{% block page_subtitle %}Poopak control room{% endblock %}</small>
+      </div>
+      <div class="admin-topbar__tools">
+        {% if search_form is defined and search_form %}
+        <form class="search-box" method="POST" action="{{ url_for('search.index') }}" role="search">
+          {{ search_form.csrf_token() }}
+          <span class="search-box__icon">{{ ui.icon('search') }}</span>
+          <label class="sr-only" for="admin-search">Search indexed pages</label>
+          <input class="search-box__input" id="admin-search" type="text" name="phrase" placeholder="Search index…" autocomplete="off" required>
+          <button class="search-box__submit" type="submit" aria-label="Search">{{ ui.icon('search') }}</button>
+        </form>
+        {% endif %}
+        <a class="icon-btn" href="{{ url_for('search.index') }}" title="Open public site" aria-label="Open public site">{{ ui.icon('external') }}</a>
+        <button type="button" class="icon-btn" data-theme-toggle aria-label="Toggle light or dark theme" title="Toggle theme">
+          <span class="theme-icon--sun">{{ ui.icon('sun') }}</span>
+          <span class="theme-icon--moon">{{ ui.icon('moon') }}</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="admin-content">
+      {{ ui.render_flashes() }}
+      {% block content %}{% endblock %}
+    </div>
+
+    <footer class="admin-footer">
+      <span>© 2026 Poopak · Admin console</span>
+      <span class="mono-label">Tor hidden service intelligence</span>
+    </footer>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/ui.js') }}" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

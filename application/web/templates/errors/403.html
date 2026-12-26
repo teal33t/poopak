@@ -1,28 +1,18 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}403 Forbidden — Poopak{% endblock %}
 {% block body %}
-
-<div class="col-md-12">
-    <div class="error-container" style="text-align: center; padding: 50px 20px;">
-        <h1 style="font-size: 72px; color: #ffc107; margin-bottom: 20px;">403</h1>
-        
-        <h2 style="color: #333; margin-bottom: 20px;">Access Forbidden</h2>
-        
-        <p style="font-size: 18px; color: #666; margin-bottom: 30px;">
-            You don't have permission to access this resource.
-        </p>
-        
-        <div style="margin-top: 30px;">
-            <a href="{{ url_for('search.index') }}" class="btn btn-primary" style="margin-right: 10px;">
-                <span class="glyphicon glyphicon-home"></span> Go to Home
-            </a>
-            
-            {% if not current_user.is_authenticated %}
-            <a href="{{ url_for('auth.login') }}" class="btn btn-success">
-                <span class="glyphicon glyphicon-log-in"></span> Login
-            </a>
-            {% endif %}
-        </div>
+<div class="container error-page">
+  <div class="error-card">
+    <div class="error-code">403</div>
+    <h2>Access forbidden</h2>
+    <p>You don't have permission to access this resource. Sign in with an authorised account to continue.</p>
+    <div class="error-actions">
+      <a class="btn btn--primary" href="{{ url_for('search.index') }}">{{ ui.icon('arrow-left') }} Back to home</a>
+      {% if not current_user.is_authenticated %}
+      <a class="btn btn--ghost" href="{{ url_for('auth.login') }}">{{ ui.icon('key') }} Sign in</a>
+      {% endif %}
     </div>
+  </div>
 </div>
-
 {% endblock %}

@@ -1,0 +1,4 @@
+SocksPort 0.0.0.0:5566
+Log notice stdout
+MaxCircuitDirtiness 60
+NewCircuitPeriod 30

@@ -1,141 +1,202 @@
-{% extends "base.html" %}
-{% block body %}
-
-{% include 'dashboard/nav.html' %}
-
-
-<div class="container" style="margin-top: 5%;">
-    <div>
-
-        <div class="col-lg-6">
-                    <a href="{{ url_for('screenshots_path', filename=item.capture_id)}}" target="_blank">
-                        <img src="{{ url_for('screenshots_path', filename=item.capture_id)}}" class="col-md-12" style="margin: 10px;">
-                    </a>
-        </div>
-        <div class="col-lg-6">
-
-
-            <a href="{{url_for('dashboard.detect_subjects', id=item._id)}}" class="btn btn-primary">Detect Subjects</a>
-            <a href="{{url_for('dashboard.detect_exif_data', id=item._id)}}">Extract EXIF Metadata</a>
-            <a href="{{url_for('dashboard.detect_exif_data', id=item._id)}}">Export report</a>
-
-            <hr/>
-            Subjects: <br/>
-            {% for item in item.subjects %}
-                <a href="" class="btn badge badge-info">{{item}}</a>,
-            {% endfor %}
-
-            <br/>
-            <hr/>
-
-
-                        {{item.exif}}
-
-            <br/>
-            <hr/>
-
-
-            <table class="table">
-            <tr>
-                <td colspan="2"><b>Title</b></td>
-                <td colspan="2" width="80%"> {{item.title}}</td>
-            </tr>
-            <tr>
-                <td colspan="2"><b>URL</b></td>
-                <td colspan="2" width="80%"> {{item.url}}</td>
-            </tr>
-            <tr>
-                <td>
-                    <b>Status:</b>
-                </td>
-                <td>
-                    {{item.status}}
-                </td>
-                <td>
-                    <b>Last seen time:</b>
-                </td>
-                <td>
-                    {{item.seen_time | datetimeformat}}
-                </td>
-            </tr>
-                <tr>
-                    <td colspan="2">
-                        <b>Parent</b>
-                    </td>
-                    <td colspan="2">
-                        {% if item.parent == None %}
-                            <i class="glyphicon glyphicon-star"></i>
-                        {% else %}
-                            <a class="btn badge badge-info" href="{{url_for('dashboard.hs_view', id=item.parent) }}" target="_blank">{{item.parent}}</a>
-                        {% endif %}
-                    </td>
-                </tr>
-
-            </table>
-        </div>
-
-        <div class="col-lg-12">
-            <b>Body:</b>
-            <br/>
-            <textarea style="width: 100%; min-height: 100px;">
-                {{item.body}}
-            </textarea>
-        <hr/>
-            <b>HTML</b>
-            <br/>
-            <textarea style="width: 100%; min-height: 100px;">
-                {{item.html}}
-            </textarea>
-        <hr/>
-
-            {% if item.links: %}
-                <h5>Extract Links</h5>
-                <table class="table">
-                    <tr>
-                        <td width="30%">
-                            <b>Hidden services</b>
-                            <hr/>
-                            <ul>
-                                {% for select in item.links: %}
-                                        {% if select.is_onion == True %}
-                                            <li>{{select.url}}
-                                                <span class="badge badge-success">ONION</span>
-                                            </li>
-                                        {% endif %}
-                                {% endfor %}
-                            </ul>
-                        </td>
-                        <td width="30%">
-                            <b>In-scope links</b>
-                            <hr/>
-                            <ul>
-                                {% for select in item.links: %}
-                                        {% if select.in_scope == True %}
-                                            <li> {{select.url}}
-                                            <span class="badge badge-info">In-scope</span>
-                                            </li>
-                                        {% endif %}
-                                {% endfor %}
-                            </ul>
-                        </td>
-                        <td width="30%">
-                            <b>Clearnet links</b>
-                            <hr/>
-                            <ul>
-                                {% for select in item.links: %}
-                                        {% if select.is_onion != True and select.in_scope != True %}
-                                            <li>
-                                                {{select.url}}
-                                            </li>
-                                        {% endif %}
-                                {% endfor %}
-                            </ul>
-                        </td>
-                    </tr>
-                </table>
-            {% endif %}
-        </div>
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% set links = item.links|default([], true) %}
+{% set hidden_links = links|selectattr('is_onion')|list %}
+{% set scope_links = links|selectattr('in_scope')|list %}
+{% set clean_links = links|rejectattr('is_onion')|rejectattr('in_scope')|list %}
+{% set subjects = item.subjects|default([], true) %}
+{% set exif_tags = item.exif|default([], true) %}
+{% set doc_id = item._id|string %}
+{% block title %}Document {{ doc_id }} — Poopak Admin{% endblock %}
+{% block page_title %}Document inspection{% endblock %}
+{% block page_subtitle %}{{ doc_id }}{% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div style="min-width: 0;">
+    <a class="link-subtle" href="{{ url_for('dashboard.hs_directory') }}">{{ ui.icon('arrow-left') }} Hidden services</a>
+    <h1 style="margin-top: 10px; overflow-wrap: anywhere;">{{ item.title or 'Untitled hidden service' }}</h1>
+    <p style="overflow-wrap: anywhere;">{{ item.url }}</p>
+  </div>
+  <div class="page-title-row__actions">
+    <div class="copy-inline">
+      <code>{{ doc_id }}</code>
+      <button type="button" class="copy-btn" data-copy="{{ doc_id }}" aria-label="Copy document ID">{{ ui.icon('copy') }}</button>
     </div>
+    <a class="btn btn--ghost btn--sm" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ ui.icon('external') }} Open live</a>
+    <a class="btn btn--danger-ghost btn--sm" href="{{ url_for('search.report', document_id=doc_id) }}">{{ ui.icon('flag') }} Report</a>
+  </div>
 </div>
 
+<div class="inspect-grid" style="margin-bottom: 16px;">
+  <section class="panel media-panel">
+    {% if item.capture_id %}
+    <a class="screenshot-frame" href="{{ url_for('screenshots_path', filename=item.capture_id) }}" target="_blank" rel="noopener">
+      <img src="{{ url_for('screenshots_path', filename=item.capture_id) }}" alt="Screenshot of {{ item.title or item.url }}">
+      <span class="portal-link">{{ ui.icon('eye') }} Full screenshot</span>
+    </a>
+    {% else %}
+    <div class="screenshot-frame">
+      <span class="screenshot-fallback">{{ ui.icon('globe') }} No screenshot captured for this page</span>
+    </div>
+    {% endif %}
+    <div class="actions-row">
+      <a class="btn btn--primary btn--sm" href="{{ url_for('dashboard.detect_subjects', document_id=doc_id) }}">{{ ui.icon('radar') }} Detect subjects</a>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.detect_exif_data', document_id=doc_id) }}">{{ ui.icon('cpu') }} Extract EXIF metadata</a>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Document record</span>
+        <h3>Metadata</h3>
+      </div>
+      {{ ui.status_pill(item.status) }}
+    </div>
+    <dl class="definition-grid">
+      <div class="definition-item definition-item--wide">
+        <dt>URL</dt>
+        <dd>{{ item.url }}</dd>
+      </div>
+      <div class="definition-item">
+        <dt>Last seen</dt>
+        <dd>{{ item.seen_time|datetimeformat if item.seen_time else '—' }}</dd>
+      </div>
+      <div class="definition-item">
+        <dt>Parent</dt>
+        <dd>
+          {% if item.parent %}
+          <a class="link" href="{{ url_for('dashboard.hs_view', document_id=item.parent|string) }}">{{ item.parent|string }}</a>
+          {% else %}
+          <span class="muted">Root capture</span>
+          {% endif %}
+        </dd>
+      </div>
+      <div class="definition-item">
+        <dt>Subjects</dt>
+        <dd>{{ subjects|length }} detected</dd>
+      </div>
+      <div class="definition-item">
+        <dt>EXIF tags</dt>
+        <dd>{{ exif_tags|length }} extracted</dd>
+      </div>
+      <div class="definition-item">
+        <dt>Outbound links</dt>
+        <dd>{{ links|length }} total</dd>
+      </div>
+      <div class="definition-item">
+        <dt>Capture ID</dt>
+        <dd>{% if item.capture_id %}<code class="mono" style="font-size: 11px;">{{ item.capture_id }}</code>{% else %}<span class="muted">—</span>{% endif %}</dd>
+      </div>
+    </dl>
+  </section>
+</div>
+
+<div class="stack" style="margin-bottom: 16px;">
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">NLP entities</span>
+        <h3>Subjects</h3>
+      </div>
+      <span class="mono-label">{{ subjects|length }} items</span>
+    </div>
+    {% if subjects %}
+    <div class="chip-row">
+      {% for subject in subjects %}<span class="chip">{{ subject }}</span>{% endfor %}
+    </div>
+    {% else %}
+    <p class="muted" style="font-size: 13px;">No subjects extracted yet. Run <strong>Detect subjects</strong> to send this page’s text to the Spacy service.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Image metadata</span>
+        <h3>EXIF tags</h3>
+      </div>
+      <span class="mono-label">{{ exif_tags|length }} tags</span>
+    </div>
+    {% if exif_tags %}
+    <div class="chip-row">
+      {% for tag in exif_tags %}<code class="tag-token">{{ tag }}</code>{% endfor %}
+    </div>
+    {% else %}
+    <p class="muted" style="font-size: 13px;">No EXIF metadata extracted yet. Run <strong>Extract EXIF metadata</strong> to inspect images on this page.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Text content</span>
+        <h3>Body</h3>
+      </div>
+      <span class="mono-label">{{ (item.body|default(''))|length }} chars</span>
+    </div>
+    {% if item.body %}
+    <pre class="text-block">{{ item.body }}</pre>
+    {% else %}
+    <p class="muted" style="font-size: 13px;">No body text captured for this document.</p>
+    {% endif %}
+  </section>
+
+  <details class="details-card">
+    <summary>Raw HTML source <span class="mono-label">{{ (item.html|default(''))|length }} chars</span>{{ ui.icon('chevron-right') }}</summary>
+    <div class="details-card__body">
+      {% if item.html %}
+      <pre class="code-block">{{ item.html }}</pre>
+      {% else %}
+      <p class="muted" style="font-size: 13px;">No HTML source stored.</p>
+      {% endif %}
+    </div>
+  </details>
+</div>
+
+<section class="panel">
+  <div class="panel__head">
+    <div>
+      <span class="eyebrow">Link graph</span>
+      <h3>Extracted links</h3>
+      <p>{{ links|length }} total · {{ hidden_links|length }} onion · {{ scope_links|length }} in scope · {{ clean_links|length }} clearnet</p>
+    </div>
+  </div>
+  {% if links %}
+  <div class="link-columns">
+    <div class="link-card">
+      <div class="link-card__head"><h3>Hidden services</h3><span>{{ hidden_links|length }}</span></div>
+      {% if hidden_links %}
+      <ul class="link-list">
+        {% for l in hidden_links %}
+        <li><a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.url }}</a></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted" style="font-size: 12.5px;">No onion links found.</p>{% endif %}
+    </div>
+    <div class="link-card">
+      <div class="link-card__head"><h3>In-scope</h3><span>{{ scope_links|length }}</span></div>
+      {% if scope_links %}
+      <ul class="link-list">
+        {% for l in scope_links %}
+        <li><a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.url }}</a></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted" style="font-size: 12.5px;">No in-scope links found.</p>{% endif %}
+    </div>
+    <div class="link-card">
+      <div class="link-card__head"><h3>Clearnet</h3><span>{{ clean_links|length }}</span></div>
+      {% if clean_links %}
+      <ul class="link-list">
+        {% for l in clean_links %}
+        <li><a href="{{ l.url }}" target="_blank" rel="noopener noreferrer">{{ l.url }}</a></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted" style="font-size: 12.5px;">No clearnet links found.</p>{% endif %}
+    </div>
+  </div>
+  {% else %}
+  <p class="muted" style="font-size: 13px;">No links were extracted from this document.</p>
+  {% endif %}
+</section>
 {% endblock %}

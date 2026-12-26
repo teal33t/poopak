@@ -15,6 +15,7 @@ from application.repositories.document_repository import DocumentRepository
 from application.services.detection_service import DetectionService
 from application.utils.exceptions import DatabaseConnectionError, DetectionError, DocumentNotFoundError
 from application.web.decorators import inject_services
+from application.web.search.forms import SearchForm
 
 from . import scannerbp
 
@@ -97,12 +98,12 @@ def scanner_overview(detection_service: DetectionService = None, document_reposi
         # Get recent documents for display
         try:
             recent_documents = document_repository.find_recent(limit=10)
-            return render_template("scanner/overview.html", documents=recent_documents)
+            return render_template("scanner/overview.html", documents=recent_documents, search_form=SearchForm())
 
         except DatabaseConnectionError as e:
             logger.error(f"Database error retrieving recent documents: {str(e)}")
             flash("Error loading documents", "error")
-            return render_template("scanner/overview.html", documents=[])
+            return render_template("scanner/overview.html", documents=[], search_form=SearchForm())
 
     except Exception as e:
         logger.error(f"Unexpected error in scanner_overview: {str(e)}")

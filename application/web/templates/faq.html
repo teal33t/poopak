@@ -1,30 +1,37 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}FAQ — Poopak{% endblock %}
 {% block body %}
-
-
-    <div class="col-md-12">
-
-    <h3>What is this?</h3>
-        <p>
-             This is a hidden service link directory and also an always running crawler pool on Tor network.
-        </p>
-        <hr>
-        <h3>
-            Can I report abusers?
-        </h3>
-        <p>
-            Sure.
-        </p>
-        <hr>
-        <h3>
-            How contact admin?
-        </h3>
-        <p>
-            yolato[at]protonmail.com
-        </p>
-
-
-
+<div class="container page page--narrow">
+  <div class="page-head">
+    <div>
+      <span class="eyebrow">Help center</span>
+      <h1>Frequently asked questions</h1>
+      <p class="page-head__lede">How Poopak works, what it indexes, and how to get in touch with the administrators.</p>
     </div>
+  </div>
 
+  <div class="faq-list">
+    <details class="faq-item" open>
+      <summary>What is Poopak? {{ ui.icon('chevron-right') }}</summary>
+      <div class="faq-item__body">Poopak is a hidden service link directory and an always-running crawler pool on the Tor network. It collects hidden service pages, extracts links and indicators, captures screenshots, and makes the records searchable.</div>
+    </details>
+    <details class="faq-item">
+      <summary>How are pages crawled? {{ ui.icon('chevron-right') }}</summary>
+      <div class="faq-item__body">Crawler requests are routed through a Tor SOCKS proxy. For live pages Poopak extracts the title, body text, links, emails and cryptocurrency addresses, then asks Splash to capture a screenshot. Records are stored in MongoDB and indexed in Elasticsearch for full-text search.</div>
+    </details>
+    <details class="faq-item">
+      <summary>Can I report abusive services? {{ ui.icon('chevron-right') }}</summary>
+      <div class="faq-item__body">Yes. Open any search result or directory listing and choose <strong>Report</strong> to send a note to the administrators. Reports help keep the index safe to use.</div>
+    </details>
+    <details class="faq-item">
+      <summary>How do I contact the administrator? {{ ui.icon('chevron-right') }}</summary>
+      <div class="faq-item__body">Email: <code>yolato [at] protonmail.com</code>. For technical details about onion services, see the official <a class="link" style="display: inline;" href="https://www.torproject.org/docs/onion-services" target="_blank" rel="noopener noreferrer">Tor Project documentation {{ ui.icon('external') }}</a>.</div>
+    </details>
+    <details class="faq-item">
+      <summary>Is Poopak affiliated with the Tor Project? {{ ui.icon('chevron-right') }}</summary>
+      <div class="faq-item__body">No. Poopak is an independent research project that uses the Tor network. Tor and onion services are developed by the Tor Project.</div>
+    </details>
+  </div>
+</div>
 {% endblock %}

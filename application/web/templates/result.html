@@ -1,63 +1,68 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% set results = results|default([]) %}
+{% set all_count = all_count|default(0) %}
+{% block title %}Search “{{ phrase }}” — Poopak{% endblock %}
 {% block body %}
-
-
-    <div class="col-md-12">
-      <h5 class="text-center">
-
-        Total found {{all_count}}
-        {% if search_method %}
-        <small class="text-muted" style="font-size: 0.7em;">(via {{search_method}})</small>
-        {% endif %}
-      </h5>
-        <br/>
-        {%if results %}
-        <hr />
-        <ul class="list-unstyled">
-            {% for item in results: %}
-            <li>
-                {% if item.status == 200 %}
-                <a href="{{ url_for('screenshots_path', filename=item.capture_id)}}" target="_blank">
-                    <img src="{{ url_for('screenshots_path', filename=item.capture_id)}}" class="pull-left img-thumbnail col-md-2" style="margin: 10px;">
-                </a>
-                {% endif %}
-
-                <a target="_blank" href="http://{{item.url}}">
-                    <span class="highlight">{{item.title}}</span>
-                </a>
-                {{item.capture_id}}
-                <cite style="display: block;" class="text-success">{{item.url}}</cite>
-                <cite style="display: inline-block;" class="badge badge-info">{{item.status}}</cite>
-                <cite style="display: inline-block;" class="badge badge-success">{{item.seen_time | datetimeformat}}</cite>
-                <a style="display: inline-block;" class="btn badge badge-danger" href="{{url_for('search.report', id=item._id) }}" >report</a>
-                <p style="word-wrap: break-word;">
-                    {{item.body | limitbody}}
-                </p>
-                <div class="clearfix"></div>
-                <hr>
-            </li>
-            {% endfor %}
-        </ul>
-
-  <ul class=pagination>
-  {%- for page in pagination.iter_pages() %}
-    {% if page %}
-      {% if page != pagination.page %}
-        <li><a href="{{url_for('search.search', phrase=phrase,page_number=page)}}">{{ page }}</a></li>
-      {% else %}
-        <li><a href="{{url_for('search.search', phrase=phrase,page_number=page)}}"><strong>{{ page }}</strong></a></li>
-      {% endif %}
-    {% else %}
-
-    {% endif %}
-  {%- endfor %}
-  {% if pagination.has_next %}
-      <li><a href="{{url_for('search.search', phrase=phrase, page_number=pagination.page + 1)}}">Next &raquo;</a></li>
-  {% endif %}
-  </ul>
-
-
-        {%endif %}
+<div class="container page">
+  <div class="page-head">
+    <div>
+      <span class="eyebrow">Search results</span>
+      <h1>“{{ phrase }}”</h1>
+      <p class="page-head__meta">{{ all_count }} result{% if all_count != 1 %}s{% endif %}{% if search_method is defined and search_method %} · via <span class="pill">{{ search_method }}</span>{% endif %}</p>
     </div>
+    <div class="page-head__actions">
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('search.directory') }}">{{ ui.icon('list') }} Browse directory</a>
+    </div>
+  </div>
 
+  {% if results %}
+  <div class="result-list">
+    {% for item in results %}
+    <article class="result-card">
+      {% if item.capture_id %}
+      <a class="result-card__media" href="{{ url_for('screenshots_path', filename=item.capture_id) }}" target="_blank" rel="noopener" aria-label="Open screenshot">
+        <img src="{{ url_for('screenshots_path', filename=item.capture_id) }}" alt="Screenshot of {{ item.title or item.url }}" loading="lazy">
+      </a>
+      {% else %}
+      <div class="result-card__media"><span class="thumb-placeholder">{{ ui.icon('globe') }}</span></div>
+      {% endif %}
+      <div class="result-card__body">
+        <div class="result-card__top">
+          <div class="result-card__title">
+            <h2>{{ item.title or 'Untitled hidden service' }}</h2>
+            <a class="url-link" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ ui.icon('external') }} <span>{{ item.url }}</span></a>
+          </div>
+          {{ ui.status_pill(item.status) }}
+        </div>
+        <div class="result-card__meta">
+          <span>{{ ui.icon('clock') }} {{ item.seen_time|datetimeformat if item.seen_time else 'Unknown time' }}</span>
+          {% if item.capture_id %}<span>capture {{ item.capture_id[:12] }}</span>{% endif %}
+        </div>
+        {% if item.body %}
+        <p class="result-card__excerpt">{{ item.body|limitbody(260) }}</p>
+        {% endif %}
+        <div class="result-card__actions">
+          <a class="btn btn--ghost btn--sm" href="{{ url_for('search.report', document_id=item._id) }}">{{ ui.icon('flag') }} Report</a>
+          {% if item.capture_id %}
+          <a class="link-subtle" href="{{ url_for('screenshots_path', filename=item.capture_id) }}" target="_blank" rel="noopener">Open screenshot {{ ui.icon('external') }}</a>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% if pagination is defined and pagination %}{{ ui.pager(pagination, 'search.search', phrase) }}{% endif %}
+  {% else %}
+  <div class="empty-state">
+    <span class="empty-state__icon">{{ ui.icon('search') }}</span>
+    <h2>No matches in the index</h2>
+    <p>Try a broader phrase or a different keyword. You can also browse everything already captured in the directory.</p>
+    <div class="page-head__actions" style="margin-top: 6px;">
+      <a class="btn btn--primary btn--sm" href="{{ url_for('search.directory') }}">{{ ui.icon('list') }} Open directory</a>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('search.index') }}">{{ ui.icon('arrow-left') }} New search</a>
+    </div>
+  </div>
+  {% endif %}
+</div>
 {% endblock %}

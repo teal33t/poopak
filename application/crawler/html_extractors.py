@@ -57,6 +57,8 @@ class Extractor:
         _urls = []
         for link in self.soup.find_all("a"):
             href = link.get("href")
+            if not href:
+                continue
             parsed_href = urlparse(href)
             in_scope = False
             # Check if URL is an onion address (v3 format validation happens downstream)
@@ -125,6 +127,8 @@ class Extractor:
         _imgs = []
         for link in self.soup.find_all("img"):
             src = link.get("src")
+            if not src:
+                continue
             parsed_src = urlparse(src)
 
             if parsed_src.netloc != "":

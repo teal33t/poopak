@@ -1,0 +1,73 @@
+{% macro icon(name, class='') -%}
+<svg class="icon {{ class }}" aria-hidden="true" focusable="false"><use href="{{ url_for('static', filename='icons.svg') }}#i-{{ name }}"></use></svg>
+{%- endmacro %}
+
+{% macro render_flashes() %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% if messages %}
+<div class="flash-stack" role="status" aria-live="polite">
+  {% for category, message in messages %}
+  {% if category in ['error', 'danger'] %}{% set tone = 'danger' %}{% set ico = 'alert' %}
+  {% elif category == 'success' %}{% set tone = 'success' %}{% set ico = 'check-circle' %}
+  {% elif category == 'warning' %}{% set tone = 'warning' %}{% set ico = 'alert' %}
+  {% else %}{% set tone = 'info' %}{% set ico = 'activity' %}{% endif %}
+  <div class="flash flash--{{ tone }}" data-flash role="status">
+    <span class="flash__icon">{{ icon(ico) }}</span>
+    <span class="flash__msg">{{ message }}</span>
+    <button type="button" class="flash__close" data-flash-close aria-label="Dismiss notification">{{ icon('x') }}</button>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endwith %}
+{% endmacro %}
+
+{% macro pager(pagination, endpoint, phrase=None) %}
+{% if pagination and pagination.pages > 1 %}
+<nav class="pager" aria-label="Pagination">
+  {% if pagination.has_prev %}
+    {% if phrase is not none %}
+    <a class="pager__btn" href="{{ url_for(endpoint, phrase=phrase, page_number=pagination.prev_page) }}">{{ icon('chevron-left') }} Prev</a>
+    {% else %}
+    <a class="pager__btn" href="{{ url_for(endpoint, page_number=pagination.prev_page) }}">{{ icon('chevron-left') }} Prev</a>
+    {% endif %}
+  {% else %}
+    <span class="pager__btn is-disabled">{{ icon('chevron-left') }} Prev</span>
+  {% endif %}
+  <div class="pager__pages">
+    {% for page in pagination.iter_pages() %}
+      {% if page %}
+        {% if page == pagination.page %}
+          <span class="pager__page is-current" aria-current="page">{{ page }}</span>
+        {% else %}
+          {% if phrase is not none %}
+          <a class="pager__page" href="{{ url_for(endpoint, phrase=phrase, page_number=page) }}">{{ page }}</a>
+          {% else %}
+          <a class="pager__page" href="{{ url_for(endpoint, page_number=page) }}">{{ page }}</a>
+          {% endif %}
+        {% endif %}
+      {% else %}
+        <span class="pager__ellipsis">…</span>
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% if pagination.has_next %}
+    {% if phrase is not none %}
+    <a class="pager__btn" href="{{ url_for(endpoint, phrase=phrase, page_number=pagination.page + 1) }}">Next {{ icon('chevron-right') }}</a>
+    {% else %}
+    <a class="pager__btn" href="{{ url_for(endpoint, page_number=pagination.page + 1) }}">Next {{ icon('chevron-right') }}</a>
+    {% endif %}
+  {% else %}
+    <span class="pager__btn is-disabled">Next {{ icon('chevron-right') }}</span>
+  {% endif %}
+</nav>
+{% endif %}
+{% endmacro %}
+
+{% macro status_pill(status) %}
+{% if status == 200 %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>200 OK</span>
+{% elif status == 503 %}<span class="status-pill status-pill--warn"><span class="status-dot"></span>503 offline</span>
+{% elif status and status >= 400 %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>{{ status }}</span>
+{% elif status %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>{{ status }}</span>
+{% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>—</span>{% endif %}
+{% endmacro %}

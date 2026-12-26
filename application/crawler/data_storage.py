@@ -25,8 +25,24 @@ class DataStorage:
 
     def __init__(self):
         """Initialize DataStorage with DocumentRepository."""
+        from application.config import settings
+        from application.services.elasticsearch_service import ElasticsearchService
+
         database = get_database()
-        self.repository = DocumentRepository(database)
+        elasticsearch_service = None
+        if settings.ELASTICSEARCH_ENABLED:
+            try:
+                hosts = [host.strip() for host in settings.ELASTICSEARCH_HOSTS.split(",")]
+                elasticsearch_service = ElasticsearchService(
+                    hosts=hosts,
+                    index_name=settings.ELASTICSEARCH_INDEX,
+                    timeout=settings.ELASTICSEARCH_TIMEOUT,
+                )
+                if not elasticsearch_service.is_available():
+                    elasticsearch_service = None
+            except Exception as e:
+                logger.error(f"Elasticsearch unavailable for crawler storage: {e}")
+        self.repository = DocumentRepository(database, elasticsearch_service)
 
     def is_url_exist(self, url):
         """

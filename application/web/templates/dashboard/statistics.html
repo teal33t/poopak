@@ -1,0 +1,169 @@
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% set breakdown = status_breakdown|default([]) %}
+{% set ns = namespace(total=0, alive=0) %}
+{% for s in breakdown %}
+  {% set c = s.count|default(0) %}
+  {% set ns.total = ns.total + c %}
+  {% if s.type == 200 %}{% set ns.alive = ns.alive + c %}{% endif %}
+{% endfor %}
+{% set hosts = top_hosts|default([]) %}
+{% set latest = latest_docs|default([]) %}
+{% set max_host = hosts[0].count if hosts else 1 %}
+{% block title %}Statistics — Poopak Admin{% endblock %}
+{% block page_title %}Statistics{% endblock %}
+{% block page_subtitle %}Index coverage &amp; response distribution{% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div>
+    <span class="eyebrow">Data analytics</span>
+    <h1>Index statistics</h1>
+    <p>Coverage across MongoDB documents and status groups, with the busiest hostnames and latest captures.</p>
+  </div>
+  <div class="page-title-row__actions">
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.dashboard') }}">{{ ui.icon('activity') }} Dashboard</a>
+  </div>
+</div>
+
+<div class="stat-grid" style="margin-bottom: 16px;">
+  <div class="stat-card">
+    <div>
+      <span class="stat-card__label">Total documents</span>
+      <strong class="stat-card__value">{{ total_docs|default(0) }}</strong>
+      <span class="stat-card__sub">Stored in MongoDB</span>
+    </div>
+    <span class="stat-card__icon">{{ ui.icon('database') }}</span>
+  </div>
+  <div class="stat-card stat-card--ok">
+    <div>
+      <span class="stat-card__label">Alive documents</span>
+      <strong class="stat-card__value">{{ alive_docs|default(0) }}</strong>
+      <span class="stat-card__sub">HTTP 200 records</span>
+    </div>
+    <span class="stat-card__icon">{{ ui.icon('check-circle') }}</span>
+  </div>
+  <div class="stat-card stat-card--violet">
+    <div>
+      <span class="stat-card__label">Unique hostnames</span>
+      <strong class="stat-card__value">{{ unique_hosts|default(0) }}</strong>
+      <span class="stat-card__sub">Distinct netloc values</span>
+    </div>
+    <span class="stat-card__icon">{{ ui.icon('globe') }}</span>
+  </div>
+  <div class="stat-card stat-card--warn">
+    <div>
+      <span class="stat-card__label">Last crawled</span>
+      <strong class="stat-card__value" style="font-size: 16px; letter-spacing: 0;">{% if last_crawled %}{{ last_crawled|datetimeformat }}{% else %}—{% endif %}</strong>
+      <span class="stat-card__sub">Most recent seen_time</span>
+    </div>
+    <span class="stat-card__icon">{{ ui.icon('clock') }}</span>
+  </div>
+</div>
+
+<div class="admin-grid admin-grid--2" style="margin-bottom: 16px;">
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Status mix</span>
+        <h3>Response distribution</h3>
+      </div>
+      <span class="mono-label">{{ breakdown|length }} group{% if breakdown|length != 1 %}s{% endif %}</span>
+    </div>
+    {% if breakdown %}
+    <div class="dist-bar" role="img" aria-label="HTTP status distribution">
+      {% for s in breakdown %}
+        {% set c = s.count|default(0) %}
+        {% if c > 0 %}
+        {% if s.type == 200 %}{% set tone = 'ok' %}{% elif s.type == 503 %}{% set tone = 'warn' %}{% elif s.type and s.type >= 400 %}{% set tone = 'danger' %}{% else %}{% set tone = 'neutral' %}{% endif %}
+        <span class="dist-bar__seg dist-bar__seg--{{ tone }}" style="flex: {{ c }} 1 0%;" title="HTTP {{ s.type }} · {{ c }}"></span>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <div class="table-wrap">
+      <table class="data-table" style="min-width: 320px;">
+        <thead><tr><th>Status</th><th>Documents</th><th>Share</th></tr></thead>
+        <tbody>
+          {% for s in breakdown %}
+          <tr>
+            <td>{{ ui.status_pill(s.type) }}</td>
+            <td class="mono-sm">{{ s.count|default(0) }}</td>
+            <td class="mono-sm cell-right">{{ ((s.count|default(0) / ns.total * 100)|round(1)) if ns.total else 0 }}%</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted" style="font-size: 13px;">No status groups recorded yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Hostnames</span>
+        <h3>Top captured onion services</h3>
+      </div>
+      <span class="mono-label">{{ hosts|length }} shown</span>
+    </div>
+    {% if hosts %}
+    <div class="table-wrap">
+      <table class="data-table" style="min-width: 420px;">
+        <thead><tr><th>Hostname</th><th>Documents</th><th>Share</th></tr></thead>
+        <tbody>
+          {% for h in hosts %}
+          {% set share = ((h.count / ns.total * 100)|round(1)) if ns.total else 0 %}
+          <tr>
+            <td><code class="mono-host">{{ h._id }}</code></td>
+            <td style="min-width: 140px;">
+              <div class="host-bar">
+                <div class="host-bar__track"><div class="host-bar__fill" style="width: {{ ((h.count / max_host) * 100)|round(1) }}%;"></div></div>
+                <span class="mono-sm">{{ h.count }}</span>
+              </div>
+            </td>
+            <td class="mono-sm cell-right">{{ share }}%</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted" style="font-size: 13px;">No hostnames captured yet.</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="panel">
+  <div class="panel__head">
+    <div>
+      <span class="eyebrow">Latest records</span>
+      <h3>Recently captured documents</h3>
+    </div>
+    <a class="link-subtle" href="{{ url_for('dashboard.hs_directory') }}">Open directory {{ ui.icon('arrow-right') }}</a>
+  </div>
+  {% if latest %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Service</th><th>Status</th><th>Seen</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for item in latest %}
+        <tr>
+          <td>
+            <div class="doc-cell">
+              <a class="doc-cell__title" href="{{ url_for('dashboard.hs_view', document_id=item._id|string) }}">{{ item.title or 'Untitled hidden service' }}</a>
+              <span class="doc-cell__url">{{ item.url }}</span>
+            </div>
+          </td>
+          <td>{{ ui.status_pill(item.status) }}</td>
+          <td class="mono-sm">{{ item.seen_time|datetimeformat if item.seen_time else '—' }}</td>
+          <td><a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.hs_view', document_id=item._id|string) }}">{{ ui.icon('eye') }} Inspect</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted" style="font-size: 13px;">No documents stored yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

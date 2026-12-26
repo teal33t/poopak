@@ -1,64 +1,69 @@
 {% extends "base.html" %}
-{% block body %}
-
-    {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-            {% for class, message in messages %}
-                <div class="alert alert-{{class}} text-center fixed-top">
-                    <i class="glyphicon glyphicon-check" ></i> &nbsp;
-                    {{ message }}
-                </div>
-                {% endfor %}
-        {% endif %}
-    {% endwith %}
-
-<div class="container">
-        <div class="col-md-5 text-center" style="float: none; margin: 0 auto;">
-            <img src="{{ url_for('static', filename='images/poopak_logo.jpg')}}">
-            <hr/>
-        </div>
-    <div class="clearfix"></div>
-    <div class="row">
-        <form action="{{url_for('auth.login')}}" method="POST" name="form" class="form">
-            <div class="col-md-4" style="float: none; margin: 0 auto;">
-                <div class="form-login">
-                    <h4 class="text-center">LOGIN</h4>
-                    {{ form.hidden_tag() }}
-                    {{ form.csrf_token() }}
-                    <table class="table">
-                        <tr>
-                            <td colspan="2">
-                                {{ form.username(class='form-control chat-input', placeholder="username") }}
-                            </td>
-                        </tr>
-                        <tr>
-                            <td colspan="2">
-                                {{ form.password(class="form-control chat-input", placeholder="password") }}
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>
-                                 {{captcha()}}
-                            </td>
-                            <td>
-                                {{form.captcha(class="form-control chat-input", style="margin: 0 auto;", placeholder="Enter captcha")}}
-                            </td>
-                        </tr>
-                        <tr>
-                            <td colspan="2">
-                                {{form.submit(class="btn btn-primary")}}
-                            </td>
-                        </tr>
-                    </table>
-                </div>
-
-            </div>
-        </form>
+{% import "_ui.html" as ui %}
+{% block title %}Sign in — Poopak Admin{% endblock %}
+{% block header %}
+<header class="auth-header">
+  <div class="container auth-header__inner">
+    <a class="brand" href="{{ url_for('search.index') }}" aria-label="Poopak home">
+      <span class="brand__mark"><img src="{{ url_for('static', filename='images/poopak-mark.png') }}" alt=""></span>
+      <span class="brand__text"><strong>Poopak</strong><small>Tor Intelligence · 2026</small></span>
+    </a>
+    <div class="public-header__tools">
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('search.index') }}">{{ ui.icon('arrow-left') }} Public index</a>
+      <button type="button" class="icon-btn" data-theme-toggle aria-label="Toggle light or dark theme" title="Toggle theme">
+        <span class="theme-icon--sun">{{ ui.icon('sun') }}</span>
+        <span class="theme-icon--moon">{{ ui.icon('moon') }}</span>
+      </button>
     </div>
-</div>
-
-
-
-
-
+  </div>
+</header>
 {% endblock %}
+{% block body %}
+<div class="auth-page">
+  <section class="auth-card">
+    <div class="auth-card__brand">
+      <span class="eyebrow"><span class="eyebrow__dot"></span> Admin access</span>
+      <h1>Welcome back.</h1>
+      <p>Sign in with your administrator credentials to manage crawling, inspect documents and monitor the index.</p>
+    </div>
+    <form action="{{ url_for('auth.login') }}" method="POST" name="form" class="form-stack">
+      {{ form.hidden_tag() }}
+      <div class="field">
+        <label for="login-username">Username</label>
+        {{ form.username(class="input", id="login-username", placeholder="Username", autocomplete="username", autofocus=true) }}
+      </div>
+      <div class="field">
+        <label for="login-password">Password</label>
+        {{ form.password(class="input", id="login-password", placeholder="Password", autocomplete="current-password") }}
+      </div>
+      <div class="field">
+        <label for="login-captcha">Captcha</label>
+        <div class="captcha-row">
+          <div class="captcha-image">{{ captcha() }}</div>
+          {{ form.captcha(class="input", id="login-captcha", placeholder="Enter captcha", autocomplete="off") }}
+        </div>
+      </div>
+      <button class="btn btn--primary btn--lg" type="submit">{{ ui.icon('key') }} Sign in</button>
+    </form>
+    <div class="auth-card__foot">
+      <a class="link-subtle" href="{{ url_for('search.index') }}">{{ ui.icon('arrow-left') }} Back to public index</a>
+      <span class="mono-label">Session captcha · CSRF protected</span>
+    </div>
+  </section>
+
+  <aside class="auth-aside">
+    <div>
+      <span class="eyebrow">Poopak console</span>
+      <h2>Hidden service intelligence,<br><span class="text-gradient">2026 edition.</span></h2>
+      <p>One control room for Tor crawling, screenshots, entity extraction and searchable records.</p>
+    </div>
+    <ul class="auth-points">
+      <li>{{ ui.icon('shield') }} <span>Administrator-only control panel with session captcha and CSRF tokens.</span></li>
+      <li>{{ ui.icon('radar') }} <span>Queue onion crawls, upload seed lists and run detection jobs.</span></li>
+      <li>{{ ui.icon('database') }} <span>Inspect screenshots, extracted links and Elasticsearch-backed search.</span></li>
+      <li>{{ ui.icon('activity') }} <span>Live dashboard telemetry and response-status breakdowns.</span></li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}
+{% block footer %}{% endblock %}

@@ -88,6 +88,7 @@ class QueueFactory:
                     host=self._settings.REDIS_HOST,
                     port=self._settings.REDIS_PORT,
                     db=db_number,
+                    password=self._settings.REDIS_PASSWORD or None,
                     decode_responses=False,
                     socket_connect_timeout=5,
                     socket_timeout=5,

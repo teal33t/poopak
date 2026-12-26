@@ -52,7 +52,6 @@ def query(url: str) -> Dict[str, Any]:
         Returns status 503 if all retries fail.
     """
 
-    output = io.BytesIO()
     seen_time = datetime.datetime.utcnow()
 
     try_count = 0
@@ -60,6 +59,7 @@ def query(url: str) -> Dict[str, Any]:
 
     while try_count < max_try_count:
         try:
+            output = io.BytesIO()
             query = pycurl.Curl()
             query.setopt(pycurl.URL, url)
             query.setopt(pycurl.CONNECTTIMEOUT, CONNECTION_TIMEOUT)
@@ -74,7 +74,7 @@ def query(url: str) -> Dict[str, Any]:
 
             http_code = query.getinfo(pycurl.HTTP_CODE)
             response = output.getvalue()
-            html = response.decode("utf8")
+            html = response.decode("utf8", errors="replace")
 
             if http_code in http_codes:
                 if http_code == HTTP_OK:
@@ -101,7 +101,7 @@ def query(url: str) -> Dict[str, Any]:
             try_count = try_count + 1
             resp = {"url": url, "status": HTTP_SERVICE_UNAVAILABLE, "seen_time": seen_time}
 
-    if try_count >= max_try_count and resp:
+    if try_count >= max_try_count and resp and resp.get("status") == HTTP_SERVICE_UNAVAILABLE:
         logger.error(f"Failed to fetch {url} after {max_try_count} attempts")
 
     return resp
