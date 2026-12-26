@@ -91,7 +91,7 @@ services:
       - discovery.type=single-node
       - xpack.security.enabled=false
       - xpack.security.enrollment.enabled=false
-      - "ES_JAVA_OPTS=-Xms1g -Xmx1g"
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
       - bootstrap.memory_lock=true
       - indices.query.bool.max_clause_count=4096
     ulimits:
@@ -124,11 +124,11 @@ services:
     hostname: torpool
     restart: always
     environment:
-      - tors=10
+      - tors=5
     networks:
       - internal
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:2090 || exit 1"]
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 5566 || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -191,7 +191,7 @@ services:
     container_name: onion-web-app-prod
     hostname: web-app
     restart: always
-    command: bash -c "/wait && gunicorn manage:app -b 0.0.0.0:8000 --workers 4 --threads 2 --worker-class gthread --timeout 120 --log-level info"
+    command: bash -c "/wait && gunicorn application.web:app -b 0.0.0.0:8000 --workers 2 --threads 2 --worker-class gthread --timeout 120 --log-level info"
     expose:
       - "8000"
     depends_on:
@@ -208,6 +208,7 @@ services:
       - FLASK_APP=web
       - FLASK_ENV=production
       - FLASK_DEBUG=0
+      - SECRET_KEY=${SECRET_KEY:-change-this-to-a-random-secret-key}
       - WAIT_HOSTS=mongodb:27017,redis:6379,elasticsearch:9200
       - WAIT_HOSTS_TIMEOUT=300
       - WAIT_SLEEP_INTERVAL=5

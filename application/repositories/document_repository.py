@@ -232,6 +232,10 @@ class DocumentRepository(BaseRepository):
             logger.error(f"Error finding latest documents: {str(e)}")
             raise DatabaseConnectionError(f"Failed to find documents: {str(e)}")
 
+    def find_recent(self, limit: int = DEFAULT_PAGE_SIZE, status: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Backward-compatible alias for find_latest."""
+        return self.find_latest(limit=limit, status=status)
+
     def find_all(
         self,
         filter: Optional[Dict[str, Any]] = None,

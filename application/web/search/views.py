@@ -3,6 +3,7 @@ import logging
 from typing import Union
 
 from flask import Response, flash, redirect, render_template, request, url_for
+from flask_login import login_required
 
 from application.config import Settings
 from application.config.constants import (
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 
 @searchbp.route("/", methods=["GET", "POST"])
+@login_required
 @inject_services("search_service")
 def index(search_service: SearchService = None) -> Union[str, Response]:
     """
@@ -65,6 +67,7 @@ def index(search_service: SearchService = None) -> Union[str, Response]:
 
 @searchbp.route("/search/<phrase>/", methods=["GET"])
 @searchbp.route("/search/<phrase>/<int:page_number>", methods=["GET"])
+@login_required
 @inject_services("search_service", "settings")
 def search(phrase: str, page_number: int = 1, search_service: SearchService = None, settings: Settings = None) -> str:
     """
@@ -116,6 +119,7 @@ def search(phrase: str, page_number: int = 1, search_service: SearchService = No
 
 
 @searchbp.route("/report/<string:document_id>", methods=["GET", "POST"])
+@login_required
 @inject_services("report_service", "captcha")
 def report(document_id: str, report_service: ReportService = None, captcha: SessionCaptcha = None) -> Union[str, Response]:
     """
@@ -188,6 +192,7 @@ def report(document_id: str, report_service: ReportService = None, captcha: Sess
 
 
 @searchbp.route("/new/", methods=["GET", "POST"])
+@login_required
 @inject_services("crawler_service", "captcha")
 def add_onion(crawler_service: CrawlerService = None, captcha: SessionCaptcha = None) -> Union[str, Response]:
     """
@@ -268,6 +273,7 @@ def add_onion(crawler_service: CrawlerService = None, captcha: SessionCaptcha = 
 
 @searchbp.route("/directory/", methods=["GET"])
 @searchbp.route("/directory/<int:page_number>", methods=["GET"])
+@login_required
 @inject_services("search_service", "settings")
 def directory(page_number: int = 1, search_service: SearchService = None, settings: Settings = None) -> str:
     """
@@ -306,6 +312,7 @@ def directory(page_number: int = 1, search_service: SearchService = None, settin
 
 @searchbp.route("/directory/all", methods=["GET"])
 @searchbp.route("/directory/all/<int:page_number>", methods=["GET"])
+@login_required
 @inject_services("search_service", "settings")
 def directory_all(page_number: int = 1, search_service: SearchService = None, settings: Settings = None) -> str:
     """
@@ -349,12 +356,14 @@ def directory_all(page_number: int = 1, search_service: SearchService = None, se
 
 
 @searchbp.route("/faq")
+@login_required
 def faq() -> str:
     search_form = SearchForm()
     return render_template("faq.html", search_form=search_form)
 
 
 @searchbp.route("/export_all")
+@login_required
 @inject_services("search_service")
 def export_csv(search_service: SearchService = None) -> Response:
     """
@@ -402,6 +411,7 @@ def export_csv(search_service: SearchService = None) -> Response:
 
 
 @searchbp.route("/admin/reindex", methods=["POST"])
+@login_required
 @inject_services("search_service")
 def admin_reindex(search_service: SearchService = None) -> Response:
     """
@@ -462,6 +472,7 @@ def admin_reindex(search_service: SearchService = None) -> Response:
 
 
 @searchbp.route("/health/elasticsearch", methods=["GET"])
+@login_required
 @inject_services("search_service")
 def elasticsearch_health(search_service: SearchService = None) -> Response:
     """

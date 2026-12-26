@@ -7,12 +7,15 @@ This module provides custom filters for use in Jinja2 templates.
 from datetime import datetime
 from typing import Optional
 
+from dateutil import parser as date_parser
 from pytz import timezone
 
 
 def datetimeformat(value: Optional[datetime], format: str = "%d-%m-%Y - %H:%M:%S") -> Optional[str]:
     """
     Format a datetime value as a string.
+
+    Handles both datetime objects (MongoDB) and ISO strings (Elasticsearch).
 
     Args:
         value: Datetime value to format
@@ -21,8 +24,18 @@ def datetimeformat(value: Optional[datetime], format: str = "%d-%m-%Y - %H:%M:%S
     Returns:
         Formatted datetime string or None if value is None
     """
-    if value:
-        value = value.replace(tzinfo=timezone("UTC"))
+    if not value:
+        return None
+    if isinstance(value, str):
+        try:
+            value = date_parser.parse(value)
+        except (ValueError, TypeError):
+            return value
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone("UTC"))
+        else:
+            value = value.astimezone(timezone("UTC"))
         return value.strftime(format)
     return None
 

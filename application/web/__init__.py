@@ -15,7 +15,7 @@ from application.config import Settings, settings
 from application.config.constants import QUEUE_HIGH_PRIORITY
 from application.infrastructure.database import DatabaseConnection
 from application.infrastructure.logging_config import configure_logging
-from application.infrastructure.queue import QueueFactory
+from application.infrastructure.queue import QueueFactory, WorkerType
 from application.repositories.document_repository import DocumentRepository
 from application.repositories.user_repository import UserRepository
 from application.services.authentication_service import AuthenticationService
@@ -190,6 +190,7 @@ def create_app(config: Settings = None) -> Flask:
 
     # Custom routes
     @app.route("/screenshots/<path:filename>")
+    @flask_login.login_required
     def screenshots_path(filename):
         """
         Serve screenshot files.
@@ -221,7 +222,7 @@ def create_app(config: Settings = None) -> Flask:
         
         # Check MongoDB
         try:
-            db_connection.client.admin.command('ping')
+            db_connection.get_client().admin.command('ping')
             health_status["components"]["mongodb"] = "healthy"
         except Exception as e:
             health_status["components"]["mongodb"] = "unhealthy"
@@ -230,7 +231,7 @@ def create_app(config: Settings = None) -> Flask:
         
         # Check Redis
         try:
-            queue_factory.get_queue(QUEUE_HIGH_PRIORITY).connection.ping()
+            queue_factory.get_connection(WorkerType.PANEL).ping()
             health_status["components"]["redis"] = "healthy"
         except Exception as e:
             health_status["components"]["redis"] = "unhealthy"
