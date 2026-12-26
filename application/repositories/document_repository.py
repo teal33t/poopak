@@ -134,7 +134,13 @@ class DocumentRepository(BaseRepository):
             raise DatabaseConnectionError(f"Failed to find documents: {str(e)}")
 
     def find_by_text_search(
-        self, phrase: str, skip: int = 0, limit: int = 0, sort_by: str = "seen_time", sort_order: int = DESCENDING
+        self,
+        phrase: str,
+        skip: int = 0,
+        limit: int = 0,
+        sort_by: str = "seen_time",
+        sort_order: int = DESCENDING,
+        extra_filter: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Find documents containing a text phrase in the body.
@@ -155,8 +161,11 @@ class DocumentRepository(BaseRepository):
         try:
             regex = f" {phrase} "
             regex_pattern = re.compile(regex, re.IGNORECASE)
+            query: Dict[str, Any] = {"body": regex_pattern}
+            if extra_filter:
+                query = {"$and": [{"body": regex_pattern}, extra_filter]}
 
-            cursor = self.collection.find({"body": regex_pattern})
+            cursor = self.collection.find(query)
             cursor = cursor.sort(sort_by, sort_order)
 
             if skip > 0:
@@ -496,7 +505,7 @@ class DocumentRepository(BaseRepository):
             logger.error(f"Error counting documents: {str(e)}")
             raise DatabaseConnectionError(f"Failed to count documents: {str(e)}")
 
-    def count_by_text_search(self, phrase: str) -> int:
+    def count_by_text_search(self, phrase: str, extra_filter: Optional[Dict[str, Any]] = None) -> int:
         """
         Count documents containing a text phrase in the body.
 
@@ -512,7 +521,10 @@ class DocumentRepository(BaseRepository):
         try:
             regex = f" {phrase} "
             regex_pattern = re.compile(regex, re.IGNORECASE)
-            count = self.collection.count_documents({"body": regex_pattern})
+            query: Dict[str, Any] = {"body": regex_pattern}
+            if extra_filter:
+                query = {"$and": [{"body": regex_pattern}, extra_filter]}
+            count = self.collection.count_documents(query)
             logger.debug(f"Counted {count} documents matching phrase '{phrase}'")
             return count
         except Exception as e:

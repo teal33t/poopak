@@ -1,0 +1,21 @@
+{% macro batch_pill(status) -%}
+{% if status == 'running' %}<span class="status-pill status-pill--info"><span class="status-dot"></span>running</span>
+{% elif status == 'completed' %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>completed</span>
+{% elif status == 'paused' %}<span class="status-pill status-pill--warn"><span class="status-dot"></span>paused</span>
+{% elif status == 'failed' %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>failed</span>
+{% elif status == 'budget_exhausted' %}<span class="status-pill status-pill--warn"><span class="status-dot"></span>budget exhausted</span>
+{% elif status == 'cancelled' %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>cancelled</span>
+{% else %}<span class="status-pill status-pill--info"><span class="status-dot"></span>{{ status or 'queued' }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro progress_bar(percent, label=None, live_key=None) -%}
+<div class="progress" role="progressbar" aria-valuenow="{{ percent }}" aria-valuemin="0" aria-valuemax="100"{% if label %} aria-label="{{ label }}"{% endif %}><div class="progress__bar"{% if live_key %} data-live-bar="{{ live_key }}"{% endif %} style="width: {{ percent }}%"></div></div>
+{%- endmacro %}
+
+{% macro state_pill(state) -%}
+{% if state == 'onion' %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>valid v3</span>
+{% elif state == 'duplicate' %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>duplicate</span>
+{% elif state == 'onion_v2' %}<span class="status-pill status-pill--warn"><span class="status-dot"></span>legacy v2</span>
+{% elif state == 'clearnet' %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>clearnet</span>
+{% else %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>malformed</span>{% endif %}
+{%- endmacro %}

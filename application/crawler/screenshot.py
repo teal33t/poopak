@@ -6,15 +6,18 @@ using the Splash rendering service.
 """
 
 import logging
+import os
 
-from homura import download
+import requests
 
 from .config_crawler import get_save_path, get_splash_uri
 
 logger = logging.getLogger(__name__)
 
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
-def get_screenshot(url: str, filename: str) -> bool:
+
+def get_screenshot(url: str, filename: str, timeout: int = 45) -> bool:
     """
     Capture a screenshot of a web page.
 
@@ -24,19 +27,28 @@ def get_screenshot(url: str, filename: str) -> bool:
     Args:
         url: The URL to capture
         filename: Base filename for the screenshot (without extension)
+        timeout: Seconds Splash may spend loading the page
 
     Returns:
         True if screenshot was captured successfully, False otherwise
     """
+    save_path = get_save_path(filename)
     try:
-        splash_uri = get_splash_uri(url)
-        save_path = get_save_path(filename)
-        download(url=splash_uri, path=save_path)
+        splash_uri = get_splash_uri(url, timeout=timeout)
+        response = requests.get(splash_uri, timeout=timeout + 20)
+        content = response.content if response.status_code == 200 else b""
+        if not content.startswith(PNG_MAGIC):
+            logger.warning(f"Screenshot service returned no image for {url} (HTTP {response.status_code})")
+            return False
+        with open(save_path, "wb") as handle:
+            handle.write(content)
         logger.info(f"Screenshot captured for {url} at {save_path}")
         return True
-    except IOError as e:
-        logger.error(f"File I/O error capturing screenshot for {url}: {str(e)}")
-        return False
-    except Exception as e:
-        logger.error(f"Unexpected error capturing screenshot for {url}: {str(e)}")
+    except Exception as exc:
+        logger.error(f"Failed to capture screenshot for {url}: {str(exc)}")
+        try:
+            if os.path.exists(save_path):
+                os.remove(save_path)
+        except OSError:
+            pass
         return False

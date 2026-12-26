@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% set rows = saved|default([]) %}
+{% block title %}Saved searches — Poopak{% endblock %}
+{% block body %}
+<div class="container page">
+  <div class="page-head">
+    <div>
+      <span class="eyebrow">Saved searches</span>
+      <h1>Saved searches</h1>
+      <p class="page-head__lede">Named searches (phrase plus filters) that re-run against the live index.</p>
+    </div>
+    <div class="page-head__actions">
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('search.index') }}">{{ ui.icon('search') }} New search</a>
+    </div>
+  </div>
+
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Name</th><th>Phrase</th><th>Filters</th><th>Updated</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for s in rows %}
+        <tr>
+          <td><a class="doc-cell__title" href="{{ url_for('search.search', phrase=s.phrase) }}{% if s.query_string %}?{{ s.query_string }}{% endif %}">{{ s.name }}</a></td>
+          <td>“{{ s.phrase }}”</td>
+          <td class="mono-sm">{{ s.filter_summary }}</td>
+          <td class="mono-sm">{{ s.updated_at|datetimeformat if s.updated_at else '—' }}</td>
+          <td>
+            <form method="post" action="{{ url_for('search.saved_search_delete', saved_id=s._id|string) }}" data-confirm="Delete this saved search?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn--danger-ghost btn--sm" type="submit">{{ ui.icon('x-circle') }} Delete</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <span class="empty-state__icon">{{ ui.icon('search') }}</span>
+    <h2>No saved searches yet</h2>
+    <p>Run a search, set filters, then use <strong>Save this search</strong> under the filters panel.</p>
+    <div class="page-head__actions" style="margin-top: 6px;">
+      <a class="btn btn--primary btn--sm" href="{{ url_for('search.index') }}">{{ ui.icon('search') }} Start a search</a>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/crawl.js') }}" defer></script>
+{% endblock %}

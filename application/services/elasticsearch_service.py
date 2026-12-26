@@ -7,6 +7,7 @@ including document indexing, searching, and index management.
 
 import logging
 import time
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from bson import ObjectId
@@ -113,6 +114,12 @@ class ElasticsearchService:
                         "seen_time": {"type": "date"},
                         "emails": {"type": "keyword"},
                         "capture_id": {"type": "keyword"},
+                        "onion_host": {"type": "keyword"},
+                        "final_url": {"type": "keyword"},
+                        "depth": {"type": "integer"},
+                        "seed_batch_id": {"type": "keyword"},
+                        "labels": {"type": "keyword"},
+                        "crawl_status": {"type": "keyword"},
                     }
                 }
             }
@@ -153,6 +160,12 @@ class ElasticsearchService:
             "seen_time",
             "emails",
             "capture_id",
+            "onion_host",
+            "final_url",
+            "depth",
+            "seed_batch_id",
+            "labels",
+            "crawl_status",
         ]
 
         for field in fields_to_index:
@@ -303,44 +316,80 @@ class ElasticsearchService:
             logger.error(f"Error deleting document {doc_id}: {e}")
             return False
 
-    def search(self, query: str, skip: int = 0, limit: int = 20) -> Tuple[List[Dict[str, Any]], int]:
+    def search(
+        self, query: str, skip: int = 0, limit: int = 20, filters: Optional[Dict[str, Any]] = None
+    ) -> Tuple[List[Dict[str, Any]], int]:
         """
-        Search documents using full-text search.
-
-        Searches across title, body, and url fields with relevance scoring.
+        Search documents using full-text search, optionally filtered.
 
         Args:
-            query: Search query string
-            skip: Number of results to skip (for pagination)
-            limit: Maximum number of results to return
+            query: Search query string (empty matches everything, newest first)
+            skip: Number of results to skip
+            limit: Maximum number of results
+            filters: Optional filters — status ("alive"), label, batch
+                (seed_batch_id), since_days, depth_max
 
         Returns:
             Tuple of (list of matching documents, total count)
+
+        Raises:
+            Exception: On a query error, so callers can fall back to MongoDB
         """
         if not self.is_available():
             logger.warning("Cannot search: Elasticsearch unavailable")
             return [], 0
 
         try:
-            # Build multi-field search query
-            search_body = {
-                "query": {
-                    "multi_match": {
-                        "query": query,
-                        "fields": ["title^3", "body^2", "url"],  # Boost title and body
-                        "type": "best_fields",
-                        "operator": "or",
+            filters = filters or {}
+            query_text = (query or "").strip()
+            if query_text:
+                must: List[Dict[str, Any]] = [
+                    {
+                        "multi_match": {
+                            "query": query_text,
+                            "fields": ["title^3", "body^2", "url"],  # Boost title and body
+                            "type": "best_fields",
+                            "operator": "or",
+                        }
                     }
-                },
-                "from": skip,
-                "size": limit,
-                "sort": [{"_score": {"order": "desc"}}],
-            }
+                ]
+            else:
+                must = [{"match_all": {}}]
+            filter_clauses: List[Dict[str, Any]] = []
+            if filters.get("status") == "alive":
+                filter_clauses.append({"term": {"status": 200}})
+            for field, key in (("labels", "label"), ("seed_batch_id", "batch")):
+                value = filters.get(key)
+                if value:
+                    # Match either the keyword mapping (fresh index) or the
+                    # dynamic `.keyword` subfield (index created before Phase 1).
+                    filter_clauses.append(
+                        {
+                            "bool": {
+                                "should": [{"term": {f"{field}.keyword": value}}, {"term": {field: value}}],
+                                "minimum_should_match": 1,
+                            }
+                        }
+                    )
+            if filters.get("depth_max") is not None:
+                filter_clauses.append({"range": {"depth": {"gte": 0, "lte": int(filters["depth_max"])}}})
+            if filters.get("since_days"):
+                since = (datetime.utcnow() - timedelta(days=int(filters["since_days"]))).strftime("%Y-%m-%dT%H:%M:%SZ")
+                filter_clauses.append({"range": {"seen_time": {"gte": since}}})
+            if filter_clauses:
+                search_body: Dict[str, Any] = {
+                    "query": {"bool": {"must": must, "filter": filter_clauses}},
+                    "from": skip,
+                    "size": limit,
+                }
+            else:
+                search_body = {"query": must[0], "from": skip, "size": limit}
+            search_body["sort"] = (
+                [{"_score": {"order": "desc"}}] if query_text else [{"seen_time": {"order": "desc"}}]
+            )
 
-            # Execute search
             response = self.client.search(index=self.index_name, body=search_body)
 
-            # Transform results
             documents = []
             for hit in response["hits"]["hits"]:
                 doc = hit["_source"]
@@ -349,14 +398,14 @@ class ElasticsearchService:
                 documents.append(doc)
 
             total_count = response["hits"]["total"]["value"]
-
             logger.debug(f"Search query '{query}' returned {len(documents)} results (total: {total_count})")
-
             return documents, total_count
 
         except Exception as e:
+            # Re-raise: SearchService catches this and falls back to MongoDB.
+            # Returning ([], 0) here would silently show zero results instead.
             logger.error(f"Error executing search query '{query}': {e}")
-            return [], 0
+            raise
 
     def bulk_index(self, documents: List[Dict[str, Any]], batch_size: int = 1000) -> int:
         """

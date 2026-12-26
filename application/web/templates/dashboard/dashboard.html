@@ -23,9 +23,46 @@
   </div>
   <div class="page-title-row__actions">
     <a class="btn btn--ghost btn--sm" href="{{ url_for('search.directory') }}" target="_blank" rel="noopener">{{ ui.icon('external') }} Public directory</a>
-    <a class="btn btn--primary btn--sm" href="{{ url_for('dashboard.upload_seed') }}">{{ ui.icon('upload') }} Upload seed</a>
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.jobs') }}">{{ ui.icon('terminal') }} Crawl jobs</a>
+    <a class="btn btn--primary btn--sm" href="{{ url_for('dashboard.seeds') }}">{{ ui.icon('upload') }} Seed Studio</a>
   </div>
 </div>
+
+{% set active_crawls = active_batches|default([]) %}
+{% if active_crawls %}
+<section class="panel" style="margin-bottom: 16px;">
+  <div class="panel__head">
+    <div>
+      <span class="eyebrow"><span class="eyebrow__dot"></span> Live</span>
+      <h3>Active crawls</h3>
+    </div>
+    <a class="link-subtle" href="{{ url_for('dashboard.jobs') }}">All crawl jobs {{ ui.icon('arrow-right') }}</a>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Batch</th><th>Status</th><th style="min-width: 150px;">Progress</th><th>Pages</th><th></th></tr></thead>
+      <tbody>
+        {% for b in active_crawls %}
+        <tr>
+          <td><a class="doc-cell__title" href="{{ url_for('dashboard.job_detail', batch_id=b.id) }}">{{ b.label or b.id }}</a></td>
+          <td>
+            {% if b.status == 'running' %}<span class="status-pill status-pill--info"><span class="status-dot"></span>running</span>
+            {% elif b.status == 'paused' %}<span class="status-pill status-pill--warn"><span class="status-dot"></span>paused</span>
+            {% else %}<span class="status-pill status-pill--info"><span class="status-dot"></span>queued</span>{% endif %}
+          </td>
+          <td>
+            <div class="progress" role="progressbar" aria-valuenow="{{ b.progress.percent }}" aria-valuemin="0" aria-valuemax="100"><div class="progress__bar" style="width: {{ b.progress.percent }}%"></div></div>
+            <div class="progress-meta"><span>{{ b.progress.percent }}%</span><span>{{ b.progress.finished }} / {{ b.progress.total }}</span></div>
+          </td>
+          <td class="mono-sm">{{ b.progress.done }} ok · {{ b.progress.failed }} failed · {{ b.progress.queued }} queued</td>
+          <td><a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.job_detail', batch_id=b.id) }}">{{ ui.icon('eye') }} Watch</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 
 <div class="stat-grid" style="margin-bottom: 16px;">
   <div class="stat-card">

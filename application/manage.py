@@ -8,6 +8,8 @@ to the WorkerService to eliminate code duplication.
 
 from typing import Optional
 
+import logging
+
 import click
 
 from application.config import settings
@@ -126,12 +128,58 @@ def run_crawler_worker(queue: str) -> None:
     """
     Start the crawler worker.
 
-    The crawler worker processes jobs from the crawler queue (Redis DB 3).
+    The crawler worker processes single-URL crawls on the high queue and seed
+    batch slices on the batch queue (Redis DB 3).
 
     Args:
         queue: Name of the queue to process
     """
-    worker_service.start_worker(WorkerType.CRAWLER, queue)
+    worker_service.start_crawler_worker(queue)
+
+
+@click.command(name="reconcile_batches")
+def reconcile_batches() -> None:
+    """Re-queue crawl batch slices whose RQ job or heartbeat died."""
+    from application.infrastructure.database import get_database
+    from application.infrastructure.queue import QueueFactory
+    from application.services.job_service import JobService, prepare_crawl_engine
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    prepare_crawl_engine(settings, get_database(), QueueFactory(settings))
+    count = JobService(get_database(), QueueFactory(settings), settings).reconcile_stale()
+    click.echo(f"Re-queued {count} stale batch(es)")
+
+
+@click.command(name="run_scheduler")
+def run_scheduler() -> None:
+    """Run the recurring schedule and watchlist scheduler loop."""
+    import time
+
+    from application.infrastructure.database import get_database
+    from application.infrastructure.queue import QueueFactory
+    from application.services.job_service import prepare_crawl_engine
+    from application.services.scheduler_service import SchedulerService
+    from application.services.worker_service import _configure_worker_logging
+
+    _configure_worker_logging()
+    database = get_database()
+    queue_factory = QueueFactory(settings)
+    prepare_crawl_engine(settings, database, queue_factory)
+    service = SchedulerService(database, queue_factory, settings)
+    tick = max(5, int(settings.SCHEDULER_TICK_SECONDS))
+    loop_logger = logging.getLogger("application.scheduler")
+    loop_logger.info(f"Scheduler loop started (tick {tick}s)")
+    while True:
+        try:
+            summary = service.tick()
+            if any(summary.values()):
+                loop_logger.info(f"Scheduler tick: {summary}")
+        except Exception:
+            loop_logger.exception("Scheduler tick failed")
+        try:
+            time.sleep(tick)
+        except KeyboardInterrupt:
+            break
 
 
 # Register commands with the workers group
@@ -221,6 +269,8 @@ cli.add_command(run_app_worker)
 cli.add_command(run_detector_worker)
 cli.add_command(run_crawler_worker)
 cli.add_command(reindex_elasticsearch)
+cli.add_command(reconcile_batches)
+cli.add_command(run_scheduler)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,160 @@
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% import "dashboard/_jobs.html" as jm %}
+{% block title %}Schedules — Poopak Admin{% endblock %}
+{% block page_title %}Schedules{% endblock %}
+{% block page_subtitle %}Recurring seed batches{% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div>
+    <span class="eyebrow"><span class="eyebrow__dot"></span> Automation</span>
+    <h1>Recurring seed schedules</h1>
+    <p>Re-submit a seed list and policy on an interval. Each run creates a normal seed batch you can watch; a run is skipped while the previous batch is still active.</p>
+  </div>
+  <div class="page-title-row__actions">
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.jobs') }}">{{ ui.icon('terminal') }} Crawl jobs</a>
+  </div>
+</div>
+
+<div class="admin-grid admin-grid--sidebar">
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Stored schedules</span>
+        <h3>Schedule list</h3>
+      </div>
+      <span class="mono-label">{{ schedules|length }} total</span>
+    </div>
+    {% if schedules %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Name</th><th>Enabled</th><th>Interval</th><th>Next run</th><th>Last run</th><th>Last batch</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for s in schedules %}
+          <tr>
+            <td>
+              <div class="doc-cell">
+                <a class="doc-cell__title" href="{{ url_for('dashboard.schedule_detail', schedule_id=s._id|string) }}">{{ s.name }}</a>
+                <span class="doc-cell__url">{{ s.seed_count|default(0) }} seed{% if s.seed_count|default(0) != 1 %}s{% endif %} · {{ s.preset|default('custom') }} · {{ s.priority|default('normal') }}</span>
+                {% if s.labels %}<span class="chip-row" style="margin-top: 6px;">{% for tag in s.labels %}<span class="chip">{{ tag }}</span>{% endfor %}</span>{% endif %}
+              </div>
+            </td>
+            <td>{% if s.enabled %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>enabled</span>{% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>paused</span>{% endif %}</td>
+            <td class="mono-sm">{% if s.cron_expression %}<code>cron {{ s.cron_expression }}</code>{% else %}{{ s.interval_minutes|default(0) }} min{% endif %}</td>
+            <td class="mono-sm">{{ s.next_run_at|datetimeformat if s.next_run_at else '—' }}</td>
+            <td class="mono-sm">{% if s.last_run_at %}{{ s.last_run_at|datetimeformat }}{% if s.last_status %} · {{ s.last_status }}{% endif %}{% else %}never{% endif %}</td>
+            <td>{% if s.last_batch_id %}<a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.job_detail', batch_id=s.last_batch_id|string) }}">{{ ui.icon('eye') }} Watch</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td><a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.schedule_detail', schedule_id=s._id|string) }}">Open</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted" style="font-size: 13px;">No schedules yet — create one with the form on the right.</p>
+    {% endif %}
+  </section>
+
+  <aside class="side-stack">
+    <section class="panel">
+      <div class="panel__head">
+        <div>
+          <span class="eyebrow">New schedule</span>
+          <h3>Create a schedule</h3>
+        </div>
+      </div>
+      <form class="form-stack" method="POST" action="{{ url_for('dashboard.schedules') }}" id="seed-form">
+        {{ form.csrf_token() }}
+        <div class="field">
+          <label for="name">Schedule name</label>
+          {{ form.name(class="input", id="name") }}
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="interval_minutes">Repeat every (minutes)</label>
+            {{ form.interval_minutes(class="input", id="interval_minutes") }}
+          </div>
+          <div class="field">
+            <label for="priority">Queue priority</label>
+            {{ form.priority(class="input", id="priority") }}
+          </div>
+        </div>
+        <div class="field">
+          <label for="cron_expression">Cron expression <span class="muted" style="font-weight: 400;">(optional — overrides the interval)</span></label>
+          {{ form.cron_expression(class="input input--mono", id="cron_expression") }}
+          <span class="field__hint">5 fields: minute hour day-of-month month weekday (UTC), e.g. <code>0 3 * * *</code> daily at 03:00.</span>
+        </div>
+        <div class="field">
+          <label for="seed-urls">Seed URLs</label>
+          {{ form.urls(class="textarea input--mono", id="seed-urls", rows="7", placeholder="http://<56-character-v3-address>.onion\nhttp://…") }}
+          <span class="field__hint">Valid v3 onion URLs are kept; other lines are ignored when saving.</span>
+        </div>
+        <div class="field">
+          <label for="labels">Tags</label>
+          {{ form.labels(class="input", id="labels") }}
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="preset">Coverage preset</label>
+            {{ form.preset(class="input", id="preset") }}
+          </div>
+          <div class="field">
+            <label for="target_depth">Depth override</label>
+            {{ form.target_depth(class="input", id="target_depth") }}
+          </div>
+        </div>
+        <div id="preset-info" class="callout callout--info">{{ ui.icon('activity') }}<p>Coverage preset: 300 pages/host · 50,000 pages/batch · 72h budget · 12 concurrent fetches (2 per host) · 1.0s delay per host.</p></div>
+        <div class="form-row">
+          <div class="field">
+            <label for="screenshot_policy">Screenshots</label>
+            {{ form.screenshot_policy(class="input", id="screenshot_policy") }}
+          </div>
+          <div class="field">
+            <span class="field__label">Tags</span>
+            <label class="checkbox">{{ form.inherit_labels() }}<span>Inherit batch tags</span></label>
+          </div>
+        </div>
+        <details class="details-card">
+          <summary>Advanced overrides <span class="mono-label">empty = preset value</span>{{ ui.icon('chevron-right') }}</summary>
+          <div class="details-card__body form-stack">
+            <div class="form-row">
+              <div class="field"><label for="max_pages_per_host">Pages per host</label>{{ form.max_pages_per_host(class="input", id="max_pages_per_host") }}</div>
+              <div class="field"><label for="max_pages_per_batch">Pages per batch</label>{{ form.max_pages_per_batch(class="input", id="max_pages_per_batch") }}</div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label for="max_duration_hours">Time budget (hours)</label>{{ form.max_duration_hours(class="input", id="max_duration_hours") }}</div>
+              <div class="field"><label for="concurrency_total">Concurrent fetches</label>{{ form.concurrency_total(class="input", id="concurrency_total") }}</div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label for="concurrency_per_host">Concurrent per host</label>{{ form.concurrency_per_host(class="input", id="concurrency_per_host") }}</div>
+              <div class="field"><label for="request_timeout">Request timeout (s)</label>{{ form.request_timeout(class="input", id="request_timeout") }}</div>
+            </div>
+            <div class="field"><label for="per_host_delay_ms">Delay per host (ms)</label>{{ form.per_host_delay_ms(class="input", id="per_host_delay_ms") }}</div>
+            <div class="form-row">
+              <div class="field"><label for="include_regex">Include URL regex</label>{{ form.include_regex(class="input input--mono", id="include_regex") }}</div>
+              <div class="field"><label for="exclude_regex">Exclude URL regex</label>{{ form.exclude_regex(class="input input--mono", id="exclude_regex") }}</div>
+            </div>
+          </div>
+        </details>
+        <div>{{ form.submit_save(class="btn btn--primary btn--lg") }}</div>
+      </form>
+    </section>
+    <div class="panel">
+      <span class="eyebrow">Pointers</span>
+      <h2>How schedules behave</h2>
+      <ul class="steps">
+        <li>A schedule fires on its interval; the first run happens one interval after creation, or immediately via <strong>Run now</strong>.</li>
+        <li>The first tick that finds the schedule due creates a batch tagged with the schedule and moves the next run forward.</li>
+        <li>If the previous batch of the same schedule is still running, the tick is skipped and reported as <code>skipped_active</code>.</li>
+        <li>Deleting a schedule keeps its past batches in Crawl jobs.</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script type="application/json" id="preset-data">{{ policy_presets|safe }}</script>
+<script src="{{ url_for('static', filename='js/crawl.js') }}" defer></script>
+{% endblock %}

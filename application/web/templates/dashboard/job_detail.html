@@ -1,0 +1,324 @@
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% import "dashboard/_jobs.html" as jm %}
+{% set s = snap %}
+{% set p = s.progress %}
+{% set st = s.stats %}
+{% set pol = s.policy %}
+{% block title %}{{ s.label or 'Crawl batch' }} — Poopak Admin{% endblock %}
+{% block page_title %}Crawl watcher{% endblock %}
+{% block page_subtitle %}{{ batch_id }}{% endblock %}
+{% block content %}
+<div id="watcher" data-watch="{{ url_for('dashboard.job_status', batch_id=batch_id) }}" data-status="{{ s.status }}">
+
+<div class="page-title-row">
+  <div style="min-width: 0;">
+    <a class="link-subtle" href="{{ url_for('dashboard.jobs') }}">{{ ui.icon('arrow-left') }} Crawl jobs</a>
+    <h1 style="margin-top: 10px; overflow-wrap: anywhere;">{{ s.label or 'Crawl batch' }}</h1>
+    <div class="job-meta">
+      <span id="batch-status-pill" class="status-pill {% if s.status == 'running' %}status-pill--info{% elif s.status == 'completed' %}status-pill--ok{% elif s.status in ['paused', 'budget_exhausted'] %}status-pill--warn{% elif s.status == 'failed' %}status-pill--danger{% else %}status-pill--muted{% endif %}"><span class="status-dot"></span>{% if s.status == 'budget_exhausted' %}budget exhausted{% else %}{{ s.status }}{% endif %}</span>
+      <span class="mono-label">{{ batch_id }}</span>
+      <span class="mono-label">by {{ s.submitted_by or 'admin' }}</span>
+      <span class="mono-label">{{ s.source or 'studio' }} · preset {{ s.preset or 'custom' }} · priority {{ s.priority|default('normal') }}</span>
+      {% if s.schedule_id %}<a class="mono-label link-subtle" href="{{ url_for('dashboard.schedule_detail', schedule_id=s.schedule_id) }}">schedule {{ s.schedule_id[:8] }}…</a>{% endif %}
+      {% if s.watchlist_id %}<a class="mono-label link-subtle" href="{{ url_for('dashboard.watchlist_detail', watchlist_id=s.watchlist_id) }}">watchlist {{ s.watchlist_id[:8] }}…</a>{% endif %}
+      {% if s.requeue_of %}<a class="mono-label link-subtle" href="{{ url_for('dashboard.job_detail', batch_id=s.requeue_of) }}">requeue of {{ s.requeue_of[:8] }}…</a>{% endif %}
+      {% if s.labels %}{% for tag in s.labels %}<span class="chip">{{ tag }}</span>{% endfor %}{% endif %}
+    </div>
+  </div>
+  <div class="page-title-row__actions toolbar">
+    {% if s.can.pause %}
+    <form method="post" action="{{ url_for('dashboard.job_action', batch_id=batch_id, action='pause') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--ghost btn--sm" type="submit">{{ ui.icon('clock') }} Pause</button>
+    </form>
+    {% endif %}
+    {% if s.can.resume %}
+    <form method="post" action="{{ url_for('dashboard.job_action', batch_id=batch_id, action='resume') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--primary btn--sm" type="submit">{{ ui.icon('zap') }} Resume</button>
+    </form>
+    {% endif %}
+    {% if s.can.cancel %}
+    <form method="post" action="{{ url_for('dashboard.job_action', batch_id=batch_id, action='cancel') }}" data-confirm="Cancel this batch? Queued pages are dropped; in-flight pages finish.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--danger-ghost btn--sm" type="submit">{{ ui.icon('x-circle') }} Cancel</button>
+    </form>
+    {% endif %}
+    {% if s.can.retry %}
+    <form method="post" action="{{ url_for('dashboard.job_action', batch_id=batch_id, action='retry') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--primary btn--sm" type="submit">{{ ui.icon('restart') }} Retry failed &amp; skipped</button>
+    </form>
+    {% endif %}
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_jobs', batch_id=batch_id, format='csv') }}">{{ ui.icon('download') }} CSV</a>
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_jobs', batch_id=batch_id, format='json') }}">{{ ui.icon('download') }} JSON</a>
+  </div>
+</div>
+
+{% if s.error or s.stop_reason %}
+<div class="callout {% if s.status == 'failed' %}callout--warn{% else %}callout--info{% endif %}" style="margin-bottom: 16px;">
+  {{ ui.icon('alert') }}
+  <p>
+    {% if s.stop_reason %}<strong>Stop reason:</strong> {{ s.stop_reason }}. {% endif %}
+    {% if s.error %}<strong>Last error:</strong> {{ s.error }}{% endif %}
+    {% if s.errors %}
+    <br><span class="muted">Slice errors:</span>
+    {% for e in s.errors %}<span class="mono-label">{{ e.message }}</span>{% if not loop.last %} · {% endif %}{% endfor %}
+    {% endif %}
+  </p>
+</div>
+{% endif %}
+
+<div class="stat-grid" style="margin-bottom: 16px;">
+  <div class="stat-card stat-card--ok">
+    <div>
+      <span class="stat-card__label">Pages done</span>
+      <strong class="stat-card__value" data-live="progress.done">{{ p.done }}</strong>
+      <span class="stat-card__sub">of <span data-live="progress.total">{{ p.total }}</span> queued · <span data-live="progress.finished">{{ p.finished }}</span> finished</span>
+    </div>
+    <span class="stat-card__icon">{{ ui.icon('check-circle') }}</span>
+  </div>
+  <div class="stat-card stat-card--violet">
+    <div>
+      <span class="stat-card__label">Onion links found</span>
+      <strong class="stat-card__value" data-live="stats.onions_found">{{ st.onions_found|default(0) }}</strong>
+      <span class="stat-card__sub">links followed · <span data-live="stats.links_found">{{ st.links_found|default(0) }}</span> discovered</span>
+    </div>
+    <span class="stat-card__icon">{{ ui.icon('link') }}</span>
+  </div>
+  <div class="stat-card">
+    <div>
+      <span class="stat-card__label">Hosts seen</span>
+      <strong class="stat-card__value" data-live="stats.hosts_seen">{{ st.hosts_seen|default(0) }}</strong>
+      <span class="stat-card__sub"><span data-live="stats.hosts_new">{{ st.hosts_new|default(0) }}</span> new to the index · <span data-live="stats.hosts_down">{{ st.hosts_down|default(0) }}</span> down</span>
+    </div>
+    <span class="stat-card__icon">{{ ui.icon('globe') }}</span>
+  </div>
+  <div class="stat-card stat-card--warn">
+    <div>
+      <span class="stat-card__label">Failures &amp; skips</span>
+      <strong class="stat-card__value" data-live="progress.failed">{{ p.failed }}</strong>
+      <span class="stat-card__sub"><span data-live="progress.skipped">{{ p.skipped }}</span> skipped · <span data-live="stats.redirects_blocked">{{ st.redirects_blocked|default(0) }}</span> redirects blocked</span>
+    </div>
+    <span class="stat-card__icon">{{ ui.icon('alert') }}</span>
+  </div>
+</div>
+
+<section class="panel" style="margin-bottom: 16px;">
+  <div class="panel__head">
+    <div>
+      <span class="eyebrow">Progress</span>
+      <h3>Batch progress</h3>
+    </div>
+    <span class="mono-label"><span class="live-dot" id="live-dot" aria-hidden="true"></span><span data-live="progress.percent" data-fmt="percent">{{ p.percent }}</span>% done</span>
+  </div>
+  {{ jm.progress_bar(p.percent, 'Batch progress', 'progress.percent') }}
+  <div class="progress-meta">
+    <span>queued <strong data-live="progress.queued">{{ p.queued }}</strong> · running <strong data-live="progress.running">{{ p.running }}</strong> · failed <strong data-live="progress.failed">{{ p.failed }}</strong></span>
+    <span>elapsed <strong data-live="elapsed_sec" data-fmt="duration">{{ s.elapsed_sec }}</strong> · <strong data-live="rate_per_min">{{ s.rate_per_min }}</strong> pages/min</span>
+  </div>
+</section>
+
+<div class="admin-grid admin-grid--sidebar" style="margin-bottom: 16px;">
+  <div class="stack">
+    <section class="panel">
+      <div class="panel__head">
+        <div>
+          <span class="eyebrow">Live tail</span>
+          <h3>Worker log</h3>
+        </div>
+        <span class="mono-label">newest first · last 200 lines</span>
+      </div>
+      <pre class="log-view" id="log-tail" aria-live="off">{% for line in s.log %}{{ line }}
+{% endfor %}</pre>
+    </section>
+
+    <section class="panel">
+      <div class="panel__head">
+        <div>
+          <span class="eyebrow">Per-URL history</span>
+          <h3>Recent pages</h3>
+        </div>
+        <span class="mono-label">latest 25 finished</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>URL</th><th>Outcome</th><th>Depth</th><th>Links</th><th>Time</th><th>Detail</th></tr></thead>
+          <tbody id="recent-jobs">
+            {% for job in s.recent_jobs %}
+            <tr>
+              <td><code class="mono-url">{{ job.url }}</code></td>
+              <td class="mono-sm">{{ job.http_status or '' }} {{ job.status }}</td>
+              <td class="mono-sm">{{ job.depth }}</td>
+              <td class="mono-sm">{{ job.links_found if job.links_found is not none else '—' }}</td>
+              <td class="mono-sm">{% if job.total_ms is not none %}{{ job.total_ms }} ms{% else %}—{% endif %}</td>
+              <td class="muted" style="font-size: 12px; overflow-wrap: anywhere;">{{ job.error or job.reason or '' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <aside class="side-stack">
+    <section class="panel">
+      <div class="panel__head">
+        <div>
+          <span class="eyebrow">Depth map</span>
+          <h3>Pages per depth</h3>
+        </div>
+        <span class="mono-label">breadth-first</span>
+      </div>
+      {% set max_depth = (s.depth|map(attribute='count')|max) if s.depth else 1 %}
+      <div class="depth-bars" id="depth-bars">
+        {% for row in s.depth %}
+        <div class="depth-bars__row">
+          <span class="mono-sm">d{{ row.depth }}</span>
+          <div class="depth-bars__track"><div class="depth-bars__fill" style="width: {{ ((row.count / max_depth) * 100)|round(1) }}%;"></div></div>
+          <span class="depth-bars__count">{{ row.count }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% if not s.depth %}<p class="muted" style="font-size: 12.5px;">No pages finished yet.</p>{% endif %}
+      <p class="muted" style="font-size: 12px; margin-top: 10px;">Depth is logical hops from the seed. Redirects stay at the same depth; links found on the final page add one.</p>
+    </section>
+
+    <section class="panel">
+      <div class="panel__head">
+        <div>
+          <span class="eyebrow">Hosts</span>
+          <h3>Busiest onion hosts</h3>
+        </div>
+        <span class="mono-label"><span data-live-stat="host_summary.hosts">{{ s.host_summary.hosts }}</span> hosts · <span data-live-stat="host_summary.new_hosts">{{ s.host_summary.new_hosts }}</span> new</span>
+      </div>
+      <div class="host-list" id="host-list">
+        {% for h in s.hosts %}
+        <div class="host-row">
+          <div class="host-row__top">
+            <code class="host-name">{{ h.host }}</code>
+            {% if h.new_host %}<span class="badge-new">new</span>{% endif %}
+            {% if h.down %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>down</span>{% else %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>ok</span>{% endif %}
+          </div>
+          <div class="host-row__meta">
+            <span>done <strong>{{ h.done }}</strong></span>
+            <span>failed <strong>{{ h.failed }}</strong></span>
+            <span title="Pages allocated against the per-host budget">reserved <strong>{{ h.queued }}</strong></span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% if not s.hosts %}<p class="muted" style="font-size: 12.5px;">No hosts recorded yet.</p>{% endif %}
+    </section>
+  </aside>
+</div>
+
+<section class="panel" style="margin-bottom: 16px;">
+  <div class="panel__head">
+    <div>
+      <span class="eyebrow">Policy snapshot</span>
+      <h3>How this batch runs</h3>
+    </div>
+    <span class="mono-label">stored on the batch — later preset changes do not alter it</span>
+  </div>
+  <dl class="definition-grid">
+    <div class="definition-item"><dt>Depth</dt><dd>{{ 'unlimited' if pol.target_depth is none else pol.target_depth }}</dd></div>
+    <div class="definition-item"><dt>Scope</dt><dd>onion-only{% if pol.follow_clearnet %} + clearnet opt-in{% endif %} · clearnet links {{ 'recorded' if pol.record_clearnet else 'not recorded' }}</dd></div>
+    <div class="definition-item"><dt>Pages per host</dt><dd>{{ pol.max_pages_per_host }}</dd></div>
+    <div class="definition-item"><dt>Pages per batch</dt><dd>{{ pol.max_pages_per_batch }} <span class="muted">(<span data-live-stat="stats.enqueued">{{ st.enqueued|default(0) }}</span> enqueued)</span></dd></div>
+    <div class="definition-item"><dt>Time budget</dt><dd>{{ pol.max_duration_hours }}h</dd></div>
+    <div class="definition-item"><dt>Concurrency</dt><dd>{{ pol.concurrency_total }} fetches · {{ pol.concurrency_per_host }} per host</dd></div>
+    <div class="definition-item"><dt>Per-host delay</dt><dd>{{ pol.per_host_delay_ms }} ms (+ jitter)</dd></div>
+    <div class="definition-item"><dt>Request timeout</dt><dd>{{ pol.request_timeout }}s · {{ pol.max_attempts }} attempts</dd></div>
+    <div class="definition-item"><dt>Redirects</dt><dd>max {{ pol.max_redirect_hops }} hops · cross-onion {{ 'followed' if pol.follow_cross_onion else 'blocked' }}</dd></div>
+    <div class="definition-item"><dt>Links per page</dt><dd>{{ pol.max_links_per_page }}</dd></div>
+    <div class="definition-item"><dt>Screenshots</dt><dd>{{ pol.screenshot_policy }}</dd></div>
+    <div class="definition-item"><dt>Recrawl after</dt><dd>{{ pol.recrawl_after_days }} days</dd></div>
+    {% if pol.include_regex %}<div class="definition-item definition-item--wide"><dt>Include regex</dt><dd><code class="mono-url">{{ pol.include_regex }}</code></dd></div>{% endif %}
+    {% if pol.exclude_regex %}<div class="definition-item definition-item--wide"><dt>Exclude regex</dt><dd><code class="mono-url">{{ pol.exclude_regex }}</code></dd></div>{% endif %}
+  </dl>
+</section>
+
+{% set shares = shares|default([], true) %}
+<details class="details-card" style="margin-bottom: 16px;">
+  <summary>Reports &amp; sharing <span class="mono-label">JSON · STIX 2.1 · MISP · expiring read-only links</span>{{ ui.icon('chevron-right') }}</summary>
+  <div class="details-card__body">
+    <div class="toolbar" style="margin-bottom: 14px;">
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.job_report', batch_id=batch_id) }}" target="_blank" rel="noopener">{{ ui.icon('file') }} Printable report</a>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.job_report_json', batch_id=batch_id) }}">{{ ui.icon('download') }} Report JSON</a>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_structured', batch_id=batch_id, fmt='stix') }}">{{ ui.icon('download') }} STIX 2.1</a>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_structured', batch_id=batch_id, fmt='misp') }}">{{ ui.icon('download') }} MISP</a>
+    </div>
+    <form method="post" action="{{ url_for('dashboard.job_share_create', batch_id=batch_id) }}" class="toolbar" style="align-items: flex-end;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field" style="min-width: 220px;">
+        <label for="share-ttl">Read-only share link</label>
+        <select class="input" id="share-ttl" name="ttl_hours">
+          <option value="24">Expires in 24 hours</option>
+          <option value="168" selected>Expires in 7 days</option>
+          <option value="720">Expires in 30 days</option>
+        </select>
+      </div>
+      <button class="btn btn--primary btn--sm" type="submit">{{ ui.icon('link') }} Create share link</button>
+      <span class="muted" style="font-size: 12px;">Link is shown once in the flash message; only its hash is stored.</span>
+    </form>
+    {% if shares %}
+    <div class="table-wrap" style="margin-top: 12px;">
+      <table class="data-table" style="min-width: 320px;">
+        <thead><tr><th>Prefix</th><th>Created</th><th>Expires</th><th>Views</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for sh in shares %}
+          <tr>
+            <td><code class="mono-sm">{{ sh.prefix }}…</code></td>
+            <td class="mono-sm">{{ sh.created_at|datetimeformat }}</td>
+            <td class="mono-sm">{{ sh.expires_at|datetimeformat }}</td>
+            <td class="mono-sm">{{ sh.views|default(0) }}</td>
+            <td>
+              {% if sh.revoked_at %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>revoked</span>
+              {% elif sh.expires_at and now_utc and sh.expires_at < now_utc %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>expired</span>
+              {% else %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>active</span>{% endif %}
+            </td>
+            <td>
+              {% if not sh.revoked_at and sh.expires_at and now_utc and sh.expires_at > now_utc %}
+              <form method="post" action="{{ url_for('dashboard.share_revoke', share_id=sh._id|string) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="batch_id" value="{{ batch_id }}">
+                <button class="btn btn--danger-ghost btn--sm" type="submit">Revoke</button>
+              </form>
+              {% else %}<span class="muted">—</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</details>
+
+{% if s.can.requeue %}
+<details class="details-card">
+  <summary>Requeue these seeds as a new batch <span class="mono-label">history is preserved</span>{{ ui.icon('chevron-right') }}</summary>
+  <div class="details-card__body">
+    <form class="form-stack" method="post" action="{{ url_for('dashboard.job_action', batch_id=batch_id, action='requeue') }}">
+      {{ requeue_form.csrf_token() }}
+      <div class="form-row">
+        <div class="field"><label for="requeue_depth">Depth</label>{{ requeue_form.target_depth(class="input", id="requeue_depth") }}</div>
+        <div class="field"><label for="requeue_host">Pages per host</label>{{ requeue_form.max_pages_per_host(class="input", id="requeue_host") }}</div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label for="requeue_batch">Pages per batch</label>{{ requeue_form.max_pages_per_batch(class="input", id="requeue_batch") }}</div>
+        <div class="field"><label for="requeue_hours">Time budget (hours)</label>{{ requeue_form.max_duration_hours(class="input", id="requeue_hours") }}</div>
+      </div>
+      <p class="muted" style="font-size: 12.5px;">Creates a new batch with these policy values seeded from the original seed URLs. Documents, edges and the original batch stay intact; the new batch links back to this one.</p>
+      <div>{{ requeue_form.submit(class="btn btn--primary") }}</div>
+    </form>
+  </div>
+</details>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/crawl.js') }}" defer></script>
+{% endblock %}

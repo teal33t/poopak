@@ -6,7 +6,8 @@ and directory listings for the web interface.
 """
 
 import logging
-from typing import Dict, List, Optional, Tuple
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional, Tuple
 
 from application.config.constants import HTTP_OK, HTTP_SERVICE_UNAVAILABLE
 from application.repositories.document_repository import DocumentRepository
@@ -82,82 +83,110 @@ class SearchService:
             logger.error(f"Unexpected error retrieving index statistics: {str(e)}")
             raise DatabaseConnectionError(f"Failed to retrieve statistics: {str(e)}")
 
+    def _mongo_filter(self, filters: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        """Translate search filters into a MongoDB query fragment."""
+        filters = filters or {}
+        clauses: Dict[str, Any] = {}
+        if filters.get("status") == "alive":
+            clauses["status"] = HTTP_OK
+        if filters.get("label"):
+            clauses["labels"] = filters["label"]
+        if filters.get("batch"):
+            clauses["seed_batch_id"] = filters["batch"]
+        if filters.get("depth_max") is not None:
+            clauses["depth"] = {"$lte": int(filters["depth_max"]), "$gte": 0}
+        if filters.get("since_days"):
+            clauses["seen_time"] = {"$gte": datetime.utcnow() - timedelta(days=int(filters["since_days"]))}
+        return clauses or None
+
     def search_documents(
-        self, phrase: str, page_number: int, items_per_page: int
+        self,
+        phrase: str,
+        page_number: int,
+        items_per_page: int,
+        filters: Optional[Dict[str, Any]] = None,
     ) -> Tuple[List[Dict], int]:
         """
-        Search for documents containing the specified phrase.
-        
-        Uses Elasticsearch for fast full-text search when available,
-        falls back to MongoDB regex search if Elasticsearch is unavailable.
-        
+        Search for documents containing the specified phrase, with optional filters.
+
+        Uses Elasticsearch for fast full-text search when available and falls
+        back to MongoDB regex search otherwise.
+
         Args:
             phrase: Search phrase
             page_number: Page number for pagination (1-indexed)
             items_per_page: Number of items per page
-            
+            filters: status ("alive"), label, batch, since_days, depth_max
+
         Returns:
             Tuple of (documents list, total count)
-            
+
         Raises:
             DatabaseConnectionError: If database connection fails
         """
-        # Calculate skip for pagination
         skip = (page_number - 1) * items_per_page
-        
-        # Try Elasticsearch first if available
+        filters = filters or {}
+        phrase = (phrase or "").strip()
+
         if self._elasticsearch_enabled and self.elasticsearch_service is not None:
             try:
-                logger.info(f"Using Elasticsearch for search query: '{phrase}'")
-                
-                # Search using Elasticsearch
+                logger.info(f"Using Elasticsearch for search query: '{phrase}' filters={filters}")
                 es_documents, total_count = self.elasticsearch_service.search(
-                    query=phrase, skip=skip, limit=items_per_page
+                    query=phrase, skip=skip, limit=items_per_page, filters=filters
                 )
-                
-                # Transform Elasticsearch results to match MongoDB format
                 documents = self._transform_elasticsearch_results(es_documents)
-                
                 logger.info(
                     f"Elasticsearch search for '{phrase}' returned {total_count} results "
                     f"(page {page_number}, {len(documents)} documents)"
                 )
-                
                 return documents, total_count
-                
             except Exception as e:
-                logger.warning(
-                    f"Elasticsearch search failed for '{phrase}': {e}. "
-                    f"Falling back to MongoDB search"
-                )
-                # Fall through to MongoDB fallback
-        
-        # Fallback to MongoDB regex search
-        try:
-            logger.info(f"Using MongoDB regex search for query: '{phrase}'")
-            
-            # Get total count
-            all_count = self.document_repository.count_by_text_search(phrase)
-            
-            # Get documents
-            documents = self.document_repository.find_by_text_search(
-                phrase=phrase, skip=skip, limit=items_per_page
-            )
+                logger.warning(f"Elasticsearch search failed for '{phrase}': {e}. Falling back to MongoDB search")
 
+        try:
+            logger.info(f"Using MongoDB search for query: '{phrase}' filters={filters}")
+            mongo_filter = self._mongo_filter(filters)
+            if phrase:
+                all_count = self.document_repository.count_by_text_search(phrase, extra_filter=mongo_filter)
+                documents = self.document_repository.find_by_text_search(
+                    phrase=phrase, skip=skip, limit=items_per_page, extra_filter=mongo_filter
+                )
+            elif mongo_filter:
+                all_count = self.document_repository.count(mongo_filter)
+                documents = self.document_repository.find_all(
+                    filter=mongo_filter, skip=skip, limit=items_per_page
+                )
+            else:
+                all_count = self.document_repository.count()
+                documents = self.document_repository.find_all(skip=skip, limit=items_per_page)
             logger.info(
                 f"MongoDB search for '{phrase}' returned {all_count} results "
                 f"(page {page_number}, {len(documents)} documents)"
             )
-            
             return documents, all_count
-            
         except DatabaseConnectionError as e:
             logger.error(f"Database error during search for '{phrase}': {str(e)}")
             raise
         except Exception as e:
             logger.error(f"Unexpected error during search for '{phrase}': {str(e)}")
             raise DatabaseConnectionError(f"Search failed: {str(e)}")
-    
+
+    def get_filter_options(self) -> Dict[str, Any]:
+        """Choices for the search filter controls: labels and recent batches."""
+        try:
+            collection = self.document_repository.collection
+            labels = sorted(label for label in collection.distinct("labels") if isinstance(label, str) and label)
+            batches = list(
+                collection.database["seed_batches"]
+                .find({}, {"label": 1, "status": 1, "created_at": 1})
+                .sort("created_at", -1)
+                .limit(40)
+            )
+            return {"labels": labels[:60], "batches": batches}
+        except Exception as exc:
+            logger.warning(f"Could not load search filter options: {exc}")
+            return {"labels": [], "batches": []}
+
     def _transform_elasticsearch_results(self, es_documents: List[Dict]) -> List[Dict]:
         """
         Transform Elasticsearch results to match MongoDB document format.
@@ -239,6 +268,57 @@ class SearchService:
                 f"Unexpected error loading directory page {page_number}: {str(e)}"
             )
             raise DatabaseConnectionError(f"Failed to load directory: {str(e)}")
+
+    def get_service_directory(
+        self, page_number: int, items_per_page: int, alive_only: bool = True
+    ) -> Tuple[List[Dict], int]:
+        """
+        List onion services grouped by host: one entry per onion_host.
+
+        Args:
+            page_number: Page number (1-indexed)
+            items_per_page: Services per page
+            alive_only: Only hosts with at least one HTTP 200 page; page counts
+                then reflect alive pages only
+
+        Returns:
+            Tuple of (service groups, total number of services)
+        """
+        try:
+            skip = (page_number - 1) * items_per_page
+            collection = self.document_repository.collection
+            match = {"onion_host": {"$nin": [None, ""]}}
+            if alive_only:
+                match["status"] = HTTP_OK
+            count_rows = list(collection.aggregate([{"$match": match}, {"$group": {"_id": "$onion_host"}}, {"$count": "n"}]))
+            total = int(count_rows[0]["n"]) if count_rows else 0
+            groups = list(
+                collection.aggregate(
+                    [
+                        {"$match": match},
+                        {"$sort": {"seen_time": -1}},
+                        {
+                            "$group": {
+                                "_id": "$onion_host",
+                                "pages": {"$sum": 1},
+                                "alive_pages": {"$sum": {"$cond": [{"$eq": ["$status", HTTP_OK]}, 1, 0]}},
+                                "last_seen": {"$max": "$seen_time"},
+                                "title": {"$first": "$title"},
+                                "url": {"$first": "$url"},
+                                "document_id": {"$first": "$_id"},
+                                "capture_id": {"$first": "$capture_id"},
+                            }
+                        },
+                        {"$sort": {"last_seen": -1, "_id": 1}},
+                        {"$skip": skip},
+                        {"$limit": items_per_page},
+                    ]
+                )
+            )
+            return groups, total
+        except Exception as e:
+            logger.error(f"Error loading service directory page {page_number}: {str(e)}")
+            raise DatabaseConnectionError(f"Failed to load service directory: {str(e)}")
 
     def export_alive_urls(self, batch_size: int = 100) -> List[str]:
         """

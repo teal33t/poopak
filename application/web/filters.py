@@ -40,6 +40,29 @@ def datetimeformat(value: Optional[datetime], format: str = "%d-%m-%Y - %H:%M:%S
     return None
 
 
+def durationformat(value: Optional[float]) -> str:
+    """
+    Format a number of seconds as a compact duration.
+
+    Args:
+        value: Duration in seconds
+
+    Returns:
+        Duration such as "1h 04m", "3m 12s" or "45s"
+    """
+    try:
+        total = max(0, int(round(float(value or 0))))
+    except (TypeError, ValueError):
+        return "—"
+    hours, remainder = divmod(total, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return f"{hours}h {minutes:02d}m"
+    if minutes:
+        return f"{minutes}m {seconds:02d}s"
+    return f"{seconds}s"
+
+
 def limitbody(value: Optional[str], size: int = 700) -> Optional[str]:
     """
     Limit body text to a specified size.

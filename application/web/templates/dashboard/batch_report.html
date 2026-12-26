@@ -1,0 +1,158 @@
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% import "dashboard/_jobs.html" as jm %}
+{% set b = report.batch %}
+{% set st = report.stats %}
+{% block title %}Report — {{ b.label or batch_id }}{% endblock %}
+{% block page_title %}Batch report{% endblock %}
+{% block page_subtitle %}{{ b.label or batch_id }}{% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div style="min-width: 0;">
+    <a class="link-subtle" href="{{ url_for('dashboard.job_detail', batch_id=batch_id) }}">{{ ui.icon('arrow-left') }} Watcher</a>
+    <h1 style="margin-top: 10px;">{{ b.label or 'Crawl batch' }}</h1>
+    <p>Generated {{ report.generated_at }} · {{ report.generator.name }} {{ report.generator.version }} · {{ batch_id }}</p>
+  </div>
+  <div class="page-title-row__actions toolbar">
+    <button class="btn btn--primary btn--sm" type="button" onclick="window.print()">{{ ui.icon('file') }} Print / Save as PDF</button>
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.job_report_json', batch_id=batch_id) }}">{{ ui.icon('download') }} JSON</a>
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_structured', batch_id=batch_id, fmt='stix') }}">{{ ui.icon('download') }} STIX 2.1</a>
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_structured', batch_id=batch_id, fmt='misp') }}">{{ ui.icon('download') }} MISP</a>
+  </div>
+</div>
+
+<div class="stat-grid" style="margin-bottom: 16px;">
+  <div class="stat-card stat-card--ok">
+    <div><span class="stat-card__label">Pages done</span><strong class="stat-card__value">{{ st.pages_done|default(0) }}</strong><span class="stat-card__sub">{{ st.pages_live|default(0) }} live · {{ st.enqueued|default(0) }} enqueued</span></div>
+    <span class="stat-card__icon">{{ ui.icon('check-circle') }}</span>
+  </div>
+  <div class="stat-card stat-card--warn">
+    <div><span class="stat-card__label">Failed · skipped</span><strong class="stat-card__value">{{ st.pages_failed|default(0) }} · {{ st.pages_skipped|default(0) }}</strong><span class="stat-card__sub">{{ st.hosts_down|default(0) }} hosts down</span></div>
+    <span class="stat-card__icon">{{ ui.icon('alert') }}</span>
+  </div>
+  <div class="stat-card stat-card--violet">
+    <div><span class="stat-card__label">Onion hosts</span><strong class="stat-card__value">{{ report.hosts_total }}</strong><span class="stat-card__sub">{{ st.hosts_new|default(0) }} new to the index</span></div>
+    <span class="stat-card__icon">{{ ui.icon('globe') }}</span>
+  </div>
+  <div class="stat-card">
+    <div><span class="stat-card__label">Documents · edges</span><strong class="stat-card__value">{{ report.documents }} · {{ report.edges.total }}</strong><span class="stat-card__sub">{{ st.links_found|default(0) }} links discovered</span></div>
+    <span class="stat-card__icon">{{ ui.icon('link') }}</span>
+  </div>
+</div>
+
+<section class="panel" style="margin-bottom: 16px;">
+  <div class="panel__head">
+    <div><span class="eyebrow">Summary</span><h3>Batch</h3></div>
+    {{ jm.batch_pill(b.status) }}
+  </div>
+  <dl class="definition-grid">
+    <div class="definition-item"><dt>Label</dt><dd>{{ b.label or '—' }}</dd></div>
+    <div class="definition-item"><dt>Status</dt><dd>{{ b.status }}{% if b.stop_reason %} · {{ b.stop_reason }}{% endif %}</dd></div>
+    <div class="definition-item"><dt>Source · preset</dt><dd>{{ b.source or '—' }} · {{ b.preset or 'custom' }} · priority {{ b.priority|default('normal') }}</dd></div>
+    <div class="definition-item"><dt>Created</dt><dd>{{ b.created_at or '—' }}</dd></div>
+    <div class="definition-item"><dt>Started</dt><dd>{{ b.started_at or '—' }}</dd></div>
+    <div class="definition-item"><dt>Finished</dt><dd>{{ b.finished_at or '—' }}</dd></div>
+    <div class="definition-item"><dt>Submitted by</dt><dd>{{ b.submitted_by or '—' }}</dd></div>
+    <div class="definition-item"><dt>Labels</dt><dd>{% for tag in b.labels|default([]) %}<span class="chip">{{ tag }}</span>{% endfor %}{% if not b.labels %}<span class="muted">—</span>{% endif %}</dd></div>
+    {% if b.error %}<div class="definition-item definition-item--wide"><dt>Error</dt><dd>{{ b.error }}</dd></div>{% endif %}
+  </dl>
+</section>
+
+<section class="panel" style="margin-bottom: 16px;">
+  <div class="panel__head">
+    <div><span class="eyebrow">Hosts</span><h3>Onion services observed</h3><p>{{ report.hosts_total }} hosts · showing up to {{ report.hosts|length }} by pages crawled</p></div>
+  </div>
+  {% if report.hosts %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Host</th><th>Done</th><th>Failed</th><th>Reserved</th><th>State</th></tr></thead>
+      <tbody>
+        {% for h in report.hosts %}
+        <tr>
+          <td><code class="mono-url">{{ h.host }}</code>{% if h.new_host %} <span class="badge-new">new</span>{% endif %}</td>
+          <td class="mono-sm">{{ h.done }}</td>
+          <td class="mono-sm">{{ h.failed }}</td>
+          <td class="mono-sm">{{ h.reserved }}</td>
+          <td>{% if h.down %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>down</span>{% else %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>ok</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted" style="font-size: 13px;">No hosts recorded.</p>{% endif %}
+</section>
+
+<div class="admin-grid admin-grid--2" style="margin-bottom: 16px;">
+  <section class="panel">
+    <div class="panel__head"><div><span class="eyebrow">Provenance</span><h3>Edges by kind</h3></div><span class="mono-label">{{ report.edges.total }} total</span></div>
+    {% if report.edges.by_kind %}
+    <div class="table-wrap">
+      <table class="data-table" style="min-width: 320px;">
+        <thead><tr><th>Kind</th><th>Followed</th><th>Reason</th><th>Count</th></tr></thead>
+        <tbody>
+          {% for row in report.edges.by_kind %}
+          <tr>
+            <td class="mono-sm">{{ row.kind }}</td>
+            <td class="mono-sm">{{ 'yes' if row.is_followed else 'no' }}</td>
+            <td class="mono-sm">{{ row.reason or '—' }}</td>
+            <td class="mono-sm">{{ row.count }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}<p class="muted" style="font-size: 13px;">No edges recorded.</p>{% endif %}
+  </section>
+  <section class="panel">
+    <div class="panel__head"><div><span class="eyebrow">Depth map</span><h3>Pages per depth</h3></div></div>
+    {% if report.depth_histogram %}
+    {% set max_depth = report.depth_histogram|map(attribute='count')|max %}
+    <div class="depth-bars">
+      {% for row in report.depth_histogram %}
+      <div class="depth-bars__row">
+        <span class="mono-sm">d{{ row.depth }}</span>
+        <div class="depth-bars__track"><div class="depth-bars__fill" style="width: {{ ((row.count / max_depth) * 100)|round(1) }}%;"></div></div>
+        <span class="depth-bars__count">{{ row.count }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}<p class="muted" style="font-size: 13px;">No pages finished.</p>{% endif %}
+  </section>
+</div>
+
+<section class="panel" style="margin-bottom: 16px;">
+  <div class="panel__head"><div><span class="eyebrow">Per-URL outcomes</span><h3>Recent pages</h3></div><span class="mono-label">latest {{ report.recent_jobs|length }}</span></div>
+  {% if report.recent_jobs %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>URL</th><th>Outcome</th><th>Depth</th><th>Links</th><th>Detail</th></tr></thead>
+      <tbody>
+        {% for job in report.recent_jobs %}
+        <tr>
+          <td><code class="mono-url">{{ job.url }}</code></td>
+          <td class="mono-sm">{{ job.http_status or '' }} {{ job.status }}</td>
+          <td class="mono-sm">{{ job.depth }}</td>
+          <td class="mono-sm">{{ job.links_found if job.links_found is not none else '—' }}</td>
+          <td class="muted" style="font-size: 12px; overflow-wrap: anywhere;">{{ job.error or job.reason or '' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted" style="font-size: 13px;">No finished pages.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel__head"><div><span class="eyebrow">Policy snapshot</span><h3>How the batch ran</h3></div></div>
+  <dl class="definition-grid">
+    <div class="definition-item"><dt>Depth</dt><dd>{{ 'unlimited' if b.policy.target_depth is none else b.policy.target_depth }}</dd></div>
+    <div class="definition-item"><dt>Pages per host</dt><dd>{{ b.policy.max_pages_per_host }}</dd></div>
+    <div class="definition-item"><dt>Pages per batch</dt><dd>{{ b.policy.max_pages_per_batch }}</dd></div>
+    <div class="definition-item"><dt>Time budget</dt><dd>{{ b.policy.max_duration_hours }}h</dd></div>
+    <div class="definition-item"><dt>Concurrency</dt><dd>{{ b.policy.concurrency_total }} fetches · {{ b.policy.concurrency_per_host }} per host</dd></div>
+    <div class="definition-item"><dt>Redirects</dt><dd>max {{ b.policy.max_redirect_hops }} hops</dd></div>
+    <div class="definition-item"><dt>Screenshots</dt><dd>{{ b.policy.screenshot_policy }}</dd></div>
+    <div class="definition-item"><dt>Recrawl after</dt><dd>{{ b.policy.recrawl_after_days }} days</dd></div>
+  </dl>
+</section>
+{% endblock %}

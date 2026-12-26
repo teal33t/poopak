@@ -66,6 +66,22 @@ class Settings:
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", os.getenv("FLASK_ENV", "development"))
     APP_VERSION: str = os.getenv("APP_VERSION", "1.0.0")
 
+    # Crawl engine. Limits are environment-driven so a larger host only needs
+    # new values, not code changes.
+    BATCH_SLICE_SECONDS: int = int(os.getenv("BATCH_SLICE_SECONDS", "240"))
+    STALE_SLICE_SECONDS: int = int(os.getenv("STALE_SLICE_SECONDS", "600"))
+    DISK_MIN_FREE_GB: float = float(os.getenv("DISK_MIN_FREE_GB", "2"))
+    DISK_SCREENSHOT_MIN_FREE_GB: float = float(os.getenv("DISK_SCREENSHOT_MIN_FREE_GB", "4"))
+    ALERT_WEBHOOK_URL: str = os.getenv("ALERT_WEBHOOK_URL", "")
+    ALERT_TELEGRAM_BOT_TOKEN: str = os.getenv("ALERT_TELEGRAM_BOT_TOKEN", "")
+    ALERT_TELEGRAM_CHAT_ID: str = os.getenv("ALERT_TELEGRAM_CHAT_ID", "")
+    ALERT_EMAIL_RESEND_KEY: str = os.getenv("ALERT_EMAIL_RESEND_KEY", "")
+    ALERT_EMAIL_FROM: str = os.getenv("ALERT_EMAIL_FROM", "")
+    ALERT_EMAIL_TO: str = os.getenv("ALERT_EMAIL_TO", "")
+    PUBLIC_BASE_URL: str = os.getenv("PUBLIC_BASE_URL", "")
+    CRAWL_WORKER_ID: str = os.getenv("CRAWL_WORKER_ID", os.getenv("HOSTNAME", "crawler-worker"))
+    SCHEDULER_TICK_SECONDS: int = int(os.getenv("SCHEDULER_TICK_SECONDS", "20"))
+
     # Elasticsearch Configuration
     ELASTICSEARCH_ENABLED: bool = os.getenv("ELASTICSEARCH_ENABLED", "true").lower() == "true"
     ELASTICSEARCH_HOSTS: str = os.getenv("ELASTICSEARCH_HOSTS", "http://elasticsearch:9200")

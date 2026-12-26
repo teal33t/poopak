@@ -1,0 +1,83 @@
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% import "dashboard/_jobs.html" as jm %}
+{% block title %}Crawl jobs — Poopak Admin{% endblock %}
+{% block page_title %}Crawl jobs{% endblock %}
+{% block page_subtitle %}Seed batches, live progress and history{% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div>
+    <span class="eyebrow"><span class="eyebrow__dot"></span> Operations</span>
+    <h1>Crawl jobs</h1>
+    <p>Every seed batch with its live progress, per-page outcomes and provenance. Open a batch to watch it page by page.</p>
+  </div>
+  <div class="page-title-row__actions">
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.jobs') }}">{{ ui.icon('restart') }} Refresh</a>
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_batches') }}">{{ ui.icon('download') }} Batches CSV</a>
+    <a class="btn btn--primary btn--sm" href="{{ url_for('dashboard.seeds') }}">{{ ui.icon('plus') }} New seed batch</a>
+  </div>
+</div>
+
+{% if active_count %}
+<div class="callout callout--info" style="margin-bottom: 16px;">
+  {{ ui.icon('activity') }}
+  <p><strong>{{ active_count }}</strong> batch{% if active_count != 1 %}es{% endif %} queued, running or paused right now.</p>
+</div>
+{% endif %}
+
+<section class="panel">
+  <div class="panel__head">
+    <div>
+      <span class="eyebrow">History</span>
+      <h3>Seed batches</h3>
+    </div>
+    <span class="mono-label">{{ batches|length }} shown</span>
+  </div>
+  {% if batches %}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Batch</th><th>Status</th><th style="min-width: 160px;">Progress</th><th>Pages</th><th>Hosts</th><th>Created</th><th>Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for b in batches %}
+        <tr>
+          <td>
+            <div class="doc-cell">
+              <a class="doc-cell__title" href="{{ url_for('dashboard.job_detail', batch_id=b.id) }}">{{ b.label or b.id }}</a>
+              <span class="doc-cell__url">{{ b.submitted_by or 'admin' }} · {{ b.source or 'studio' }}{% if b.requeue_of %} · requeue{% endif %}</span>
+              {% if b.labels %}
+              <span class="chip-row" style="margin-top: 6px;">{% for tag in b.labels %}<span class="chip">{{ tag }}</span>{% endfor %}</span>
+              {% endif %}
+            </div>
+          </td>
+          <td>{{ jm.batch_pill(b.status) }}</td>
+          <td>
+            {{ jm.progress_bar(b.progress.percent, 'Batch progress') }}
+            <div class="progress-meta"><span>{{ b.progress.percent }}%</span><span>{{ b.progress.finished }} / {{ b.progress.total }}</span></div>
+          </td>
+          <td class="mono-sm">
+            <span title="succeeded">{{ b.progress.done }}</span> ok ·
+            <span title="failed">{{ b.progress.failed }}</span> failed ·
+            <span title="queued">{{ b.progress.queued }}</span> queued
+          </td>
+          <td class="mono-sm">{{ b.stats.hosts_seen|default(0) }} <span class="muted">({{ b.stats.hosts_new|default(0) }} new)</span></td>
+          <td class="mono-sm">{{ b.created_at|datetimeformat if b.created_at else '—' }}</td>
+          <td>
+            <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.job_detail', batch_id=b.id) }}">{{ ui.icon('eye') }} Watch</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state" style="padding: 28px 0; text-align: center;">
+    <p class="muted" style="font-size: 13px;">No seed batches yet. Start one from <a class="link" href="{{ url_for('dashboard.seeds') }}">Seed Studio</a>.</p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/crawl.js') }}" defer></script>
+{% endblock %}

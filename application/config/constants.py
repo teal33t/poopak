@@ -21,6 +21,10 @@ HTTP_SERVICE_UNAVAILABLE = 503
 QUEUE_HIGH_PRIORITY = "high"
 QUEUE_DEFAULT_PRIORITY = "default"
 QUEUE_LOW_PRIORITY = "low"
+# Seed batches run here so single-URL crawls on the high queue are never stuck
+# behind a long crawl. High-priority batches go to the first queue.
+QUEUE_BATCH_HIGH = "batch_high"
+QUEUE_BATCH = "batch"
 
 # Redis Database Numbers (for reference, actual values in Settings)
 REDIS_DB_PANEL = 0
@@ -133,7 +137,21 @@ LOG_BACKUP_COUNT = 3
 MAX_TRY_COUNT = 3
 REQUEST_TIMEOUT = 30
 CONNECTION_TIMEOUT = 30
-FOLLOWLOCATION = True
+# Redirects are followed one hop at a time by the crawler so each target can be
+# checked against the crawl policy (see crawler/curl.py).
+REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+
+# Crawl engine. A seed batch is processed in short, self-resuming slices so no
+# single RQ job runs long enough to hit the worker timeout.
+MAX_CONTENT_BYTES = 3 * 1024 * 1024
+MAX_REDIRECT_HOPS = 5
+BATCH_SLICE_SECONDS = 240
+BATCH_SLICE_MAX_PAGES = 5000
+STALE_SLICE_SECONDS = 600
+MAX_SEEDS_PER_BATCH = 200000
+PREVIEW_ROW_LIMIT = 500
+# Links kept on the stored document (the crawler follows at most max_links_per_page).
+MAX_LINKS_PER_PAGE_DOC = 1000
 
 # Splash Configuration
 SPLASH_HOST = "splash"
@@ -180,7 +198,7 @@ HTTP_STATUS_DESCRIPTIONS = {
 }
 
 # User Agent
-DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 6.1; rv:45.0) Gecko/20100101 Firefox/45.0"
+DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
 
 # HTTP Headers
 DEFAULT_HTTP_HEADERS = ["Connection: close", "User-Agent: {user_agent}"]

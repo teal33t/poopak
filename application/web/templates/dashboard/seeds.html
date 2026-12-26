@@ -1,0 +1,243 @@
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% import "dashboard/_jobs.html" as jm %}
+{% block title %}Seed Studio — Poopak Admin{% endblock %}
+{% block page_title %}Seed Studio{% endblock %}
+{% block page_subtitle %}Classify seeds, choose coverage policy, start a crawl{% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div>
+    <span class="eyebrow"><span class="eyebrow__dot"></span> Operations</span>
+    <h1>Seed Studio</h1>
+    <p>Paste or upload onion seeds, preview exactly what is crawlable, then start a batch under a coverage policy. Nothing is queued until you press <strong>Start crawl</strong>.</p>
+  </div>
+  <div class="page-title-row__actions">
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.jobs') }}">{{ ui.icon('terminal') }} Crawl jobs</a>
+  </div>
+</div>
+
+<form method="POST" action="{{ url_for('dashboard.seeds') }}" enctype="multipart/form-data" id="seed-form">
+  {{ form.csrf_token() }}
+  {{ form.stored_file() }}
+  {{ form.excluded(id="seed-excluded") }}
+
+  <div class="admin-grid admin-grid--sidebar">
+    <div class="stack">
+      <section class="panel">
+        <div class="panel__head">
+          <div>
+            <span class="eyebrow">Step 1</span>
+            <h3>Seed input</h3>
+          </div>
+          <span class="mono-label">max {{ "{:,}".format(max_seeds) }} per batch</span>
+        </div>
+        <div class="form-stack">
+          <div class="field">
+            <label for="seed-urls">Onion URLs</label>
+            {{ form.urls(class="textarea input--mono", id="seed-urls", rows="9", placeholder="http://<56-character-v3-address>.onion\nhttp://…") }}
+            <span class="field__hint">One per line, or separated by spaces or commas. Legacy v2, clearnet and malformed entries are classified and skipped — only valid v3 onion addresses are ever fetched.</span>
+          </div>
+          <div class="field">
+            <label for="seed-file">Or upload a file <span class="muted" style="font-weight: 400;">(.txt or .csv, up to 4 MB)</span></label>
+            {{ form.seed_file(class="input", id="seed-file", accept=".txt,.csv") }}
+            {% if form.stored_file.data %}
+            <span class="field__hint">Already using stored upload <code>{{ form.stored_file.data }}</code> — the preview below embeds it.</span>
+            {% endif %}
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="label">Batch label</label>
+              {{ form.label(class="input", id="label") }}
+            </div>
+            <div class="field">
+              <label for="labels">Tags <span class="muted" style="font-weight: 400;">(comma separated)</span></label>
+              {{ form.labels(class="input", id="labels") }}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel__head">
+          <div>
+            <span class="eyebrow">Step 2</span>
+            <h3>Crawl policy</h3>
+          </div>
+          <span class="mono-label">onion-only · records clearnet links, never crawls them</span>
+        </div>
+        <div class="form-stack">
+          <div class="form-row">
+            <div class="field">
+              <label for="preset">Coverage preset</label>
+              {{ form.preset(class="input", id="preset") }}
+            </div>
+            <div class="field">
+              <label for="target_depth">Depth override</label>
+              {{ form.target_depth(class="input", id="target_depth") }}
+            </div>
+          </div>
+          <div id="preset-info" class="callout callout--info">{{ ui.icon('activity') }}<p>Coverage preset: 300 pages/host · 50,000 pages/batch · 72h budget · 12 concurrent fetches (2 per host) · 1.0s delay per host.</p></div>
+          <div class="form-row">
+            <div class="field">
+              <label for="screenshot_policy">Screenshots</label>
+              {{ form.screenshot_policy(class="input", id="screenshot_policy") }}
+            </div>
+            <div class="field">
+              <label for="priority">Queue priority</label>
+              {{ form.priority(class="input", id="priority") }}
+              <span class="field__hint">High runs before normal batches.</span>
+            </div>
+          </div>
+          <div class="field">
+            <span class="field__label">Tags</span>
+            <label class="checkbox">{{ form.inherit_labels() }}<span>Inherit batch tags on discovered documents</span></label>
+          </div>
+          <details class="details-card">
+            <summary>Advanced overrides <span class="mono-label">empty = preset value</span>{{ ui.icon('chevron-right') }}</summary>
+            <div class="details-card__body form-stack">
+              <div class="form-row">
+                <div class="field"><label for="max_pages_per_host">Pages per host</label>{{ form.max_pages_per_host(class="input", id="max_pages_per_host") }}</div>
+                <div class="field"><label for="max_pages_per_batch">Pages per batch</label>{{ form.max_pages_per_batch(class="input", id="max_pages_per_batch") }}</div>
+              </div>
+              <div class="form-row">
+                <div class="field"><label for="max_duration_hours">Time budget (hours)</label>{{ form.max_duration_hours(class="input", id="max_duration_hours") }}</div>
+                <div class="field"><label for="concurrency_total">Concurrent fetches</label>{{ form.concurrency_total(class="input", id="concurrency_total") }}</div>
+              </div>
+              <div class="form-row">
+                <div class="field"><label for="concurrency_per_host">Concurrent per host</label>{{ form.concurrency_per_host(class="input", id="concurrency_per_host") }}</div>
+                <div class="field"><label for="request_timeout">Request timeout (s)</label>{{ form.request_timeout(class="input", id="request_timeout") }}</div>
+              </div>
+              <div class="field"><label for="per_host_delay_ms">Delay per host (ms)</label>{{ form.per_host_delay_ms(class="input", id="per_host_delay_ms") }}</div>
+              <div class="form-row">
+                <div class="field"><label for="include_regex">Include URL regex</label>{{ form.include_regex(class="input input--mono", id="include_regex") }}</div>
+                <div class="field"><label for="exclude_regex">Exclude URL regex</label>{{ form.exclude_regex(class="input input--mono", id="exclude_regex") }}</div>
+              </div>
+              <p class="muted" style="font-size: 12.5px;">Regexes are matched against the canonical URL of links found on crawled pages.</p>
+            </div>
+          </details>
+          <div class="actions-row">
+            {{ form.preview(class="btn btn--ghost btn--lg", form="seed-form") }}
+            {{ form.commit(class="btn btn--primary btn--lg", form="seed-form") }}
+          </div>
+          <p class="muted" style="font-size: 12.5px;">Preview classifies without queueing anything. Start crawl queues the checked v3 onion seeds immediately.</p>
+        </div>
+      </section>
+    </div>
+
+    <aside class="side-stack">
+      <div class="panel">
+        <div class="panel__head">
+          <div>
+            <span class="eyebrow">Live</span>
+            <h3>Active crawls</h3>
+          </div>
+          <span class="mono-label">{{ active_batches|length }} active</span>
+        </div>
+        {% if active_batches %}
+        <ul class="link-list">
+          {% for b in active_batches %}
+          <li>
+            <a href="{{ url_for('dashboard.job_detail', batch_id=b.id) }}">{{ b.label or b.id }}</a>
+            <span class="mono-label">{{ b.status }} · {{ b.progress.done }}/{{ b.progress.total }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="muted" style="font-size: 13px;">No crawl batches are running right now.</p>
+        {% endif %}
+      </div>
+      <div class="panel">
+        <span class="eyebrow">Presets</span>
+        <h2>What the numbers mean</h2>
+        <dl class="definition-grid">
+          <div class="definition-item"><dt>Coverage</dt><dd>300 pages/host · 50,000 pages/batch · 72h · 12 concurrent (2 per host) · 1s host delay</dd></div>
+          <div class="definition-item"><dt>Max coverage</dt><dd>600 pages/host · 100,000 pages/batch · 168h · 20 concurrent (3 per host) — for a bigger host</dd></div>
+          <div class="definition-item"><dt>Single page</dt><dd>Depth 0, one page per host — just fetch the seed pages</dd></div>
+        </dl>
+        <p class="muted" style="font-size: 12.5px; margin-top: 10px;">Depth is unlimited by default: the crawler follows links breadth-first, onion-only, until the per-host, per-batch or time budget is reached, or new hosts stop appearing. Deleting a host failure after 2 attempts keeps dead onions from burning the budget.</p>
+      </div>
+      <div class="callout callout--warn">
+        {{ ui.icon('alert') }}
+        <p>Do not add child abuse material. Seeds are fetched over Tor and stored in the index; clearnet links are recorded, never fetched.</p>
+      </div>
+    </aside>
+  </div>
+</form>
+
+{% if preview %}
+{% set s = preview.summary %}
+{% if preview.over_limit %}
+<div class="callout callout--warn" style="margin-bottom: 16px;">
+  {{ ui.icon('alert') }}
+  <p>This input has more tokens than the {{ "{:,}".format(max_seeds) }}-seed batch limit. Only the first {{ "{:,}".format(max_seeds) }} are classified; a batch cannot exceed the limit, so split the list into several batches.</p>
+</div>
+{% endif %}
+<section class="panel" style="margin-top: 16px;">
+  <div class="panel__head">
+    <div>
+      <span class="eyebrow">Step 3 · Preview</span>
+      <h3>Classification</h3>
+      <p>{{ s.get('total', 0) }} tokens · {{ preview.rows|length }} shown for selection{% if preview.truncated %} · remaining tokens are included as-is{% endif %}</p>
+    </div>
+    {% if policy %}<span class="mono-label">depth {{ 'unlimited' if policy.target_depth is none else policy.target_depth }} · {{ policy.max_pages_per_batch }} pages/batch</span>{% endif %}
+  </div>
+
+  <div class="stat-grid" style="margin-bottom: 16px;">
+    <div class="stat-card stat-card--ok">
+      <div><span class="stat-card__label">Valid v3 onion</span><strong class="stat-card__value">{{ s.get('onion', 0) }}</strong><span class="stat-card__sub">crawlable</span></div>
+      <span class="stat-card__icon">{{ ui.icon('check-circle') }}</span>
+    </div>
+    <div class="stat-card">
+      <div><span class="stat-card__label">Already indexed</span><strong class="stat-card__value">{{ s.get('indexed', 0) }}</strong><span class="stat-card__sub">seeds still refresh on crawl</span></div>
+      <span class="stat-card__icon">{{ ui.icon('database') }}</span>
+    </div>
+    <div class="stat-card stat-card--warn">
+      <div><span class="stat-card__label">Legacy v2</span><strong class="stat-card__value">{{ s.get('onion_v2', 0) }}</strong><span class="stat-card__sub">unreachable, skipped</span></div>
+      <span class="stat-card__icon">{{ ui.icon('alert') }}</span>
+    </div>
+    <div class="stat-card">
+      <div><span class="stat-card__label">Clearnet</span><strong class="stat-card__value">{{ s.get('clearnet', 0) }}</strong><span class="stat-card__sub">skipped · never fetched</span></div>
+      <span class="stat-card__icon">{{ ui.icon('globe') }}</span>
+    </div>
+    <div class="stat-card">
+      <div><span class="stat-card__label">Malformed · duplicate</span><strong class="stat-card__value">{{ s.get('invalid', 0) }} · {{ s.get('duplicate', 0) }}</strong><span class="stat-card__sub">skipped</span></div>
+      <span class="stat-card__icon">{{ ui.icon('filter') }}</span>
+    </div>
+  </div>
+
+  {% if preview.rows %}
+  <div class="table-wrap">
+    <table class="data-table preview-table">
+      <thead><tr><th class="preview-check">Include</th><th>State</th><th>Canonical target</th><th>Flags</th></tr></thead>
+      <tbody>
+        {% for row in preview.rows %}
+        <tr>
+          <td class="preview-check">
+            {% if row.state == 'onion' %}
+            <input type="checkbox" name="include_row" value="{{ row.url }}" checked aria-label="Include {{ row.url }}">
+            {% else %}
+            <span class="muted">—</span>
+            {% endif %}
+          </td>
+          <td>{{ jm.state_pill(row.state) }}</td>
+          <td><code class="mono-url">{{ row.url or row.raw }}</code></td>
+          <td>
+            {% if row.indexed %}<span class="badge-new">indexed</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted" style="font-size: 12.5px; margin-top: 10px;">Untick a valid row to exclude it from the batch. Rows that are not valid v3 onion (clearnet, legacy v2, malformed, duplicates) are never queued.</p>
+  {% else %}
+  <p class="muted" style="font-size: 13px;">No tokens to classify.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script type="application/json" id="preset-data">{{ policy_presets|safe }}</script>
+<script src="{{ url_for('static', filename='js/crawl.js') }}" defer></script>
+{% endblock %}

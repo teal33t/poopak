@@ -1,12 +1,11 @@
 import logging
-from typing import List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 import dateutil.parser
 from bson import ObjectId
 from flask import Response, current_app, flash, redirect, render_template, request, url_for
 from flask_login import login_required
 from pymongo import DESCENDING
-from werkzeug.utils import secure_filename
 
 from application.config import Settings
 from application.config.constants import (
@@ -17,21 +16,47 @@ from application.config.constants import (
     JOB_RESULT_TTL,
     JOB_TTL,
 )
+from application.repositories.edge_repository import EdgeRepository
+from application.repositories.seed_batch_repository import SeedBatchRepository
 from application.services.crawler_service import CrawlerService
+from application.services.job_service import JobService
 from application.utils.exceptions import DatabaseConnectionError, DocumentNotFoundError
 from application.web.decorators import inject_crawler_service, inject_services, inject_settings
-from application.web.helper import extract_onions
 from application.web.paginate import create_pagination
-from application.web.queues import crawler_q, detector_q
+from application.web.queues import detector_q
 from application.web.scanner import exif_data, text_subjects
 from application.web.scanner.exif_data import detect_exif_metadata
 from application.web.search.forms import SearchForm
 from application.web.stats import onion_stats as oss
 
 from . import dashboardbp
-from .forms import MultipleOnion, RangeStats
+from .forms import RangeStats
 
 logger = logging.getLogger(__name__)
+
+
+def _document_provenance(document: Dict[str, Any]) -> Dict[str, Any]:
+    """Collect batch, parent and inbound-edge context for the provenance panel."""
+    database = current_app.db_connection.get_database()
+    batches = SeedBatchRepository(database)
+    edges = EdgeRepository(database)
+    batch = None
+    if document.get("seed_batch_id"):
+        batch = batches.find_by_id(document.get("seed_batch_id"))
+    first = document.get("first_discovered") or {}
+    parent_document = None
+    parent_id = first.get("parent_document_id") or document.get("parent")
+    if parent_id:
+        try:
+            parent_document = current_app.document_repository.find_by_id(str(parent_id))
+        except Exception:
+            parent_document = None
+    try:
+        inbound = edges.find_inbound(document["_id"], limit=15, url=document.get("url"))
+    except Exception as exc:
+        logger.debug(f"Could not read inbound edges: {exc}")
+        inbound = []
+    return {"batch": batch, "first": first, "parent": parent_document, "inbound": inbound}
 
 
 @dashboardbp.route("/hs/<document_id>", methods=["GET"])
@@ -55,8 +80,15 @@ def hs_view(document_id: str = "1", crawler_service: CrawlerService = None) -> U
         result_data = crawler_service.get_document_with_children(document_id)
         document = result_data["document"]
         children = result_data["children"]
+        provenance = _document_provenance(document)
 
-        return render_template("dashboard/hs.html", item=document, child_data=children, search_form=search_form)
+        return render_template(
+            "dashboard/hs.html",
+            item=document,
+            child_data=children,
+            search_form=search_form,
+            provenance=provenance,
+        )
 
     except DocumentNotFoundError:
         logger.warning(f"Document not found: {document_id}")
@@ -255,132 +287,16 @@ def settings(settings: Settings = None) -> str:
     )
 
 
-def _extract_onions_from_file(file_path: str) -> List[str]:
-    """
-    Extract onion URLs from a file.
-
-    Args:
-        file_path: Path to the file containing URLs
-
-    Returns:
-        List of extracted onion URLs
-
-    Raises:
-        IOError: If file cannot be read
-    """
-    try:
-        with open(file_path, "r") as file:
-            content = file.read()
-            onion_urls = extract_onions(content)
-            return [url.strip() for url in onion_urls]
-    except IOError as e:
-        logger.error(f"Error reading seed file {file_path}: {str(e)}")
-        raise
-
-
-def _extract_onions_from_text(text: str) -> List[str]:
-    """
-    Extract onion URLs from text input.
-
-    Args:
-        text: Text containing URLs
-
-    Returns:
-        List of extracted onion URLs
-    """
-    onion_urls = extract_onions(text)
-    return [url.strip() for url in onion_urls]
-
-
-def _enqueue_crawl_jobs(onion_urls: List[str], crawler_service: CrawlerService) -> int:
-    """
-    Enqueue crawl jobs for a list of URLs.
-
-    Args:
-        onion_urls: List of URLs to crawl
-        crawler_service: CrawlerService instance
-
-    Returns:
-        Number of successfully enqueued jobs
-    """
-    enqueued_count = 0
-
-    for url in onion_urls:
-        try:
-            logger.info(f"Enqueueing crawl for URL: {url}")
-            crawler_service.crawl_url(url)
-            enqueued_count += 1
-        except Exception as e:
-            logger.error(f"Failed to enqueue crawl for URL {url}: {str(e)}")
-            continue
-
-    return enqueued_count
-
-
 @dashboardbp.route("/upload_seed", methods=["GET", "POST"])
 @login_required
-@inject_services("crawler_service", "settings")
-def upload_seed(crawler_service: CrawlerService = None, settings: Settings = None) -> str:
+def upload_seed() -> Response:
     """
-    Handle seed URL upload via file or text input.
+    Legacy seed upload route.
 
-    Allows users to submit onion URLs either by uploading a file
-    or pasting URLs directly into a text field.
-
-    Args:
-        crawler_service: Injected CrawlerService instance
-        settings: Injected Settings instance
-
-    Returns:
-        Rendered template with forms
+    Seed submission moved to Seed Studio (classification preview, policy,
+    checkboxes); this route only forwards old bookmarks there.
     """
-    search_form = SearchForm(request.form)
-    multiple_urls_form = MultipleOnion()
-
-    if multiple_urls_form.validate_on_submit():
-        try:
-            onion_urls_from_file = []
-            onion_urls_from_text = []
-
-            # Process file upload
-            if multiple_urls_form.seed_file.data:
-                try:
-                    filename = secure_filename(multiple_urls_form.seed_file.data.filename)
-                    file_path = settings.SEED_UPLOAD_DIR + filename
-                    multiple_urls_form.seed_file.data.save(file_path)
-
-                    onion_urls_from_file = _extract_onions_from_file(file_path)
-                    logger.info(f"Extracted {len(onion_urls_from_file)} URLs from file {filename}")
-
-                except IOError as e:
-                    logger.error(f"Error processing uploaded file: {str(e)}")
-                    flash("Error processing uploaded file", "error")
-
-            # Process text input
-            if multiple_urls_form.urls.data:
-                onion_urls_from_text = _extract_onions_from_text(multiple_urls_form.urls.data)
-                logger.info(f"Extracted {len(onion_urls_from_text)} URLs from text input")
-
-            # Combine all URLs
-            all_onion_urls = onion_urls_from_file + onion_urls_from_text
-
-            if not all_onion_urls:
-                flash("No valid onion URLs found", "warning")
-            else:
-                # Enqueue crawl jobs
-                enqueued_count = _enqueue_crawl_jobs(all_onion_urls, crawler_service)
-
-                if enqueued_count > 0:
-                    flash(f"{enqueued_count} onion URLs added to crawler queue", "success")
-                    logger.info(f"Successfully enqueued {enqueued_count} crawl jobs")
-                else:
-                    flash("Failed to enqueue any URLs", "error")
-
-        except Exception as e:
-            logger.error(f"Unexpected error in upload_seed: {str(e)}")
-            flash("An error occurred while processing your request", "error")
-
-    return render_template("dashboard/upload_seed.html", search_form=search_form, multiple_urls_form=multiple_urls_form)
+    return redirect(url_for("dashboard.seeds"))
 
 
 def _handle_search_form(search_form) -> Optional[Response]:
@@ -400,7 +316,9 @@ def _handle_search_form(search_form) -> Optional[Response]:
     return None
 
 
-def _handle_range_stats_form(range_stats_form, search_form, status_count, last_200, last_all) -> Optional[str]:
+def _handle_range_stats_form(
+    range_stats_form, search_form, status_count, last_200, last_all, active_batches=None
+) -> Optional[str]:
     """
     Handle range statistics form submission.
 
@@ -431,6 +349,7 @@ def _handle_range_stats_form(range_stats_form, search_form, status_count, last_2
                     time_series=time_series,
                     last_200=last_200,
                     last_all=last_all,
+                    active_batches=active_batches or [],
                 )
             except Exception as e:
                 logger.error(f"Error generating time series stats: {str(e)}")
@@ -441,22 +360,24 @@ def _handle_range_stats_form(range_stats_form, search_form, status_count, last_2
 
 @dashboardbp.route("/", methods=["GET", "POST"])
 @login_required
-@inject_crawler_service
-def dashboard(crawler_service: CrawlerService = None) -> Union[str, Response]:
+@inject_services("crawler_service", "job_service")
+def dashboard(crawler_service: CrawlerService = None, job_service: JobService = None) -> Union[str, Response]:
     """
     Display main dashboard with statistics and recent documents.
 
-    Shows status counts, recent documents, and allows searching
-    and filtering by date range.
+    Shows status counts, active crawl batches, recent documents, and allows
+    searching and filtering by date range.
 
     Args:
         crawler_service: Injected CrawlerService instance
+        job_service: Injected JobService instance
 
     Returns:
         Rendered dashboard template
     """
     search_form = SearchForm(request.form)
     range_stats_form = RangeStats()
+    active_batches: List[Dict[str, Any]] = []
 
     try:
         # Get status count statistics
@@ -465,6 +386,9 @@ def dashboard(crawler_service: CrawlerService = None) -> Union[str, Response]:
         # Get recent documents
         last_200 = crawler_service.get_recent_documents(status=HTTP_OK, limit=DEFAULT_PAGE_SIZE)
         last_all = crawler_service.get_recent_documents(limit=DEFAULT_PAGE_SIZE)
+        active_batches = [
+            batch for batch in job_service.list_batches(limit=10) if batch["status"] in ("queued", "running", "paused")
+        ][:5]
 
         logger.info("Dashboard data retrieved successfully")
 
@@ -488,7 +412,9 @@ def dashboard(crawler_service: CrawlerService = None) -> Union[str, Response]:
         return search_redirect
 
     # Handle range stats form submission
-    range_stats_response = _handle_range_stats_form(range_stats_form, search_form, status_count, last_200, last_all)
+    range_stats_response = _handle_range_stats_form(
+        range_stats_form, search_form, status_count, last_200, last_all, active_batches
+    )
     if range_stats_response:
         return range_stats_response
 
@@ -500,4 +426,5 @@ def dashboard(crawler_service: CrawlerService = None) -> Union[str, Response]:
         range_stats=range_stats_form,
         last_200=last_200,
         last_all=last_all,
+        active_batches=active_batches,
     )
