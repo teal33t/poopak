@@ -73,8 +73,14 @@ class Settings:
     DISK_MIN_FREE_GB: float = float(os.getenv("DISK_MIN_FREE_GB", "2"))
     DISK_SCREENSHOT_MIN_FREE_GB: float = float(os.getenv("DISK_SCREENSHOT_MIN_FREE_GB", "4"))
     ALERT_WEBHOOK_URL: str = os.getenv("ALERT_WEBHOOK_URL", "")
+    ALERT_TELEGRAM_BOT_TOKEN: str = os.getenv("ALERT_TELEGRAM_BOT_TOKEN", "")
+    ALERT_TELEGRAM_CHAT_ID: str = os.getenv("ALERT_TELEGRAM_CHAT_ID", "")
+    ALERT_EMAIL_RESEND_KEY: str = os.getenv("ALERT_EMAIL_RESEND_KEY", "")
+    ALERT_EMAIL_FROM: str = os.getenv("ALERT_EMAIL_FROM", "")
+    ALERT_EMAIL_TO: str = os.getenv("ALERT_EMAIL_TO", "")
     PUBLIC_BASE_URL: str = os.getenv("PUBLIC_BASE_URL", "")
     CRAWL_WORKER_ID: str = os.getenv("CRAWL_WORKER_ID", os.getenv("HOSTNAME", "crawler-worker"))
+    SCHEDULER_TICK_SECONDS: int = int(os.getenv("SCHEDULER_TICK_SECONDS", "20"))
 
     # Elasticsearch Configuration
     ELASTICSEARCH_ENABLED: bool = os.getenv("ELASTICSEARCH_ENABLED", "true").lower() == "true"

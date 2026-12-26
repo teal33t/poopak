@@ -83,9 +83,14 @@
               {{ form.screenshot_policy(class="input", id="screenshot_policy") }}
             </div>
             <div class="field">
-              <span class="field__label">Tags</span>
-              <label class="checkbox">{{ form.inherit_labels() }}<span>Inherit batch tags on discovered documents</span></label>
+              <label for="priority">Queue priority</label>
+              {{ form.priority(class="input", id="priority") }}
+              <span class="field__hint">High runs before normal batches.</span>
             </div>
+          </div>
+          <div class="field">
+            <span class="field__label">Tags</span>
+            <label class="checkbox">{{ form.inherit_labels() }}<span>Inherit batch tags on discovered documents</span></label>
           </div>
           <details class="details-card">
             <summary>Advanced overrides <span class="mono-label">empty = preset value</span>{{ ui.icon('chevron-right') }}</summary>

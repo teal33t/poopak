@@ -1,0 +1,153 @@
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% import "dashboard/_jobs.html" as jm %}
+{% set s = schedule %}
+{% set pol = s.policy|default({}, true) %}
+{% block title %}{{ s.name }} — Schedule — Poopak Admin{% endblock %}
+{% block page_title %}Schedule{% endblock %}
+{% block page_subtitle %}{{ s.name }}{% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div style="min-width: 0;">
+    <a class="link-subtle" href="{{ url_for('dashboard.schedules') }}">{{ ui.icon('arrow-left') }} Schedules</a>
+    <h1 style="margin-top: 10px; overflow-wrap: anywhere;">{{ s.name }}</h1>
+    <div class="job-meta">
+      {% if s.enabled %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>enabled</span>{% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>paused</span>{% endif %}
+      <span class="mono-label">every {{ s.interval_minutes }} min</span>
+      <span class="mono-label">priority {{ s.priority|default('normal') }}</span>
+      <span class="mono-label">preset {{ s.preset|default('custom') }}</span>
+      {% for tag in s.labels|default([]) %}<span class="chip">{{ tag }}</span>{% endfor %}
+    </div>
+  </div>
+  <div class="page-title-row__actions toolbar">
+    <form method="post" action="{{ url_for('dashboard.schedule_run', schedule_id=s._id|string) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--primary btn--sm" type="submit">{{ ui.icon('zap') }} Run now</button>
+    </form>
+    <form method="post" action="{{ url_for('dashboard.schedule_toggle', schedule_id=s._id|string) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--ghost btn--sm" type="submit">{{ ui.icon('clock') }} {{ 'Pause' if s.enabled else 'Enable' }}</button>
+    </form>
+    <form method="post" action="{{ url_for('dashboard.schedule_delete', schedule_id=s._id|string) }}" data-confirm="Delete this schedule? Its past batches stay in history.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--danger-ghost btn--sm" type="submit">{{ ui.icon('x-circle') }} Delete</button>
+    </form>
+  </div>
+</div>
+
+<div class="admin-grid admin-grid--sidebar" style="margin-bottom: 16px;">
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Timing</span>
+        <h3>Run state</h3>
+      </div>
+      <span class="mono-label">{{ s.seed_count|default(0) }} seed{% if s.seed_count|default(0) != 1 %}s{% endif %}</span>
+    </div>
+    <dl class="definition-grid">
+      <div class="definition-item"><dt>Next run</dt><dd>{{ s.next_run_at|datetimeformat if s.next_run_at else '—' }}</dd></div>
+      <div class="definition-item"><dt>Last run</dt><dd>{% if s.last_run_at %}{{ s.last_run_at|datetimeformat }}{% else %}never{% endif %}</dd></div>
+      <div class="definition-item"><dt>Last status</dt><dd>{{ s.last_status|default('—') }}{% if s.last_trigger %} ({{ s.last_trigger }}){% endif %}</dd></div>
+      <div class="definition-item"><dt>Last batch</dt><dd>{% if s.last_batch_id %}<a class="link" href="{{ url_for('dashboard.job_detail', batch_id=s.last_batch_id|string) }}">Open watcher</a>{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+      <div class="definition-item"><dt>Created</dt><dd>{{ s.created_at|datetimeformat if s.created_at else '—' }} · {{ s.created_by|default('admin') }}</dd></div>
+      <div class="definition-item"><dt>Interval</dt><dd>{{ s.interval_minutes }} minutes</dd></div>
+    </dl>
+    <div class="panel__head" style="margin-top: 14px;">
+      <div>
+        <span class="eyebrow">Policy snapshot</span>
+        <h3>How each run crawls</h3>
+      </div>
+    </div>
+    <dl class="definition-grid">
+      <div class="definition-item"><dt>Depth</dt><dd>{{ 'unlimited' if pol.target_depth is none else pol.target_depth }}</dd></div>
+      <div class="definition-item"><dt>Pages per host</dt><dd>{{ pol.max_pages_per_host }}</dd></div>
+      <div class="definition-item"><dt>Pages per batch</dt><dd>{{ pol.max_pages_per_batch }}</dd></div>
+      <div class="definition-item"><dt>Time budget</dt><dd>{{ pol.max_duration_hours }}h</dd></div>
+      <div class="definition-item"><dt>Concurrency</dt><dd>{{ pol.concurrency_total }} fetches · {{ pol.concurrency_per_host }} per host</dd></div>
+      <div class="definition-item"><dt>Screenshots</dt><dd>{{ pol.screenshot_policy }}</dd></div>
+      <div class="definition-item"><dt>Recrawl after</dt><dd>{{ pol.recrawl_after_days }} days</dd></div>
+      <div class="definition-item"><dt>Tags inherited</dt><dd>{{ 'yes' if pol.inherit_labels else 'no' }}</dd></div>
+      {% if pol.include_regex %}<div class="definition-item definition-item--wide"><dt>Include regex</dt><dd><code class="mono-url">{{ pol.include_regex }}</code></dd></div>{% endif %}
+      {% if pol.exclude_regex %}<div class="definition-item definition-item--wide"><dt>Exclude regex</dt><dd><code class="mono-url">{{ pol.exclude_regex }}</code></dd></div>{% endif %}
+    </dl>
+  </section>
+
+  <aside class="side-stack">
+    <section class="panel">
+      <div class="panel__head">
+        <div>
+          <span class="eyebrow">History</span>
+          <h3>Recent batches</h3>
+        </div>
+        <span class="mono-label">{{ batches|length }} shown</span>
+      </div>
+      {% if batches %}
+      <div class="table-wrap">
+        <table class="data-table" style="min-width: 280px;">
+          <thead><tr><th>Batch</th><th>Status</th><th>Pages</th></tr></thead>
+          <tbody>
+            {% for b in batches %}
+            <tr>
+              <td><a class="doc-cell__title" href="{{ url_for('dashboard.job_detail', batch_id=b._id|string) }}">{{ b.created_at|datetimeformat }}</a></td>
+              <td>{{ jm.batch_pill(b.status) }}</td>
+              <td class="mono-sm">{{ b.stats.pages_done|default(0) }} / {{ b.stats.enqueued|default(0) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="muted" style="font-size: 12.5px;">No batches yet. Use <strong>Run now</strong> to start the first one.</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+
+<details class="details-card">
+  <summary>Edit schedule <span class="mono-label">seeds, interval, priority and policy</span>{{ ui.icon('chevron-right') }}</summary>
+  <div class="details-card__body">
+    <form class="form-stack" method="POST" action="{{ url_for('dashboard.schedule_edit', schedule_id=s._id|string) }}" id="seed-form">
+      {{ edit_form.csrf_token() }}
+      <div class="form-row">
+        <div class="field"><label for="name">Schedule name</label>{{ edit_form.name(class="input", id="name") }}</div>
+        <div class="field"><label for="interval_minutes">Repeat every (minutes)</label>{{ edit_form.interval_minutes(class="input", id="interval_minutes") }}</div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label for="priority">Queue priority</label>{{ edit_form.priority(class="input", id="priority") }}</div>
+        <div class="field"><label for="labels">Tags</label>{{ edit_form.labels(class="input", id="labels") }}</div>
+      </div>
+      <div class="field"><label for="seed-urls">Seed URLs</label>{{ edit_form.urls(class="textarea input--mono", id="seed-urls", rows="6") }}</div>
+      <div class="form-row">
+        <div class="field"><label for="preset">Coverage preset</label>{{ edit_form.preset(class="input", id="preset") }}</div>
+        <div class="field"><label for="target_depth">Depth override</label>{{ edit_form.target_depth(class="input", id="target_depth") }}</div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label for="max_pages_per_host">Pages per host</label>{{ edit_form.max_pages_per_host(class="input", id="max_pages_per_host") }}</div>
+        <div class="field"><label for="max_pages_per_batch">Pages per batch</label>{{ edit_form.max_pages_per_batch(class="input", id="max_pages_per_batch") }}</div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label for="max_duration_hours">Time budget (hours)</label>{{ edit_form.max_duration_hours(class="input", id="max_duration_hours") }}</div>
+        <div class="field"><label for="concurrency_total">Concurrent fetches</label>{{ edit_form.concurrency_total(class="input", id="concurrency_total") }}</div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label for="concurrency_per_host">Concurrent per host</label>{{ edit_form.concurrency_per_host(class="input", id="concurrency_per_host") }}</div>
+        <div class="field"><label for="request_timeout">Request timeout (s)</label>{{ edit_form.request_timeout(class="input", id="request_timeout") }}</div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label for="per_host_delay_ms">Delay per host (ms)</label>{{ edit_form.per_host_delay_ms(class="input", id="per_host_delay_ms") }}</div>
+        <div class="field"><label for="screenshot_policy">Screenshots</label>{{ edit_form.screenshot_policy(class="input", id="screenshot_policy") }}</div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label for="include_regex">Include URL regex</label>{{ edit_form.include_regex(class="input input--mono", id="include_regex") }}</div>
+        <div class="field"><label for="exclude_regex">Exclude URL regex</label>{{ edit_form.exclude_regex(class="input input--mono", id="exclude_regex") }}</div>
+      </div>
+      <label class="checkbox">{{ edit_form.inherit_labels() }}<span>Inherit batch tags</span></label>
+      <div>{{ edit_form.submit_save(class="btn btn--primary") }}</div>
+    </form>
+  </div>
+</details>
+{% endblock %}
+{% block scripts %}
+<script type="application/json" id="preset-data">{{ policy_presets|safe }}</script>
+<script src="{{ url_for('static', filename='js/crawl.js') }}" defer></script>
+{% endblock %}

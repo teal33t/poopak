@@ -187,6 +187,9 @@ class JobService:
                 "started_at": started_at,
                 "finished_at": finished_at,
                 "requeue_of": batch.get("requeue_of"),
+                "schedule_id": batch.get("schedule_id"),
+                "watchlist_id": batch.get("watchlist_id"),
+                "priority": batch.get("priority") or "normal",
                 "source_file": batch.get("source_file"),
                 "preset": batch.get("preset"),
                 "policy": policy.to_dict(),
@@ -313,6 +316,7 @@ class JobService:
                     "heartbeat_at": now,
                     "control.pause": False,
                     "control.cancel": False,
+                    "watch_evaluated": False,
                     "updated_at": now,
                     # Outcome counters are rebuilt from this run; enqueued/seeds
                     # and host totals stay as they are.

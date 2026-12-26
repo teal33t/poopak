@@ -1,0 +1,147 @@
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% import "dashboard/_jobs.html" as jm %}
+{% block title %}Watchlists — Poopak Admin{% endblock %}
+{% block page_title %}Watchlists{% endblock %}
+{% block page_subtitle %}Change detection on monitored onions{% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div>
+    <span class="eyebrow"><span class="eyebrow__dot"></span> Automation</span>
+    <h1>Watchlists</h1>
+    <p>Monitor onion pages on an interval. Each run re-fetches every target as a depth-0 batch (no link following, no screenshots), then compares content hashes and statuses to report appeared, disappeared and changed pages.</p>
+  </div>
+  <div class="page-title-row__actions">
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.jobs') }}">{{ ui.icon('terminal') }} Crawl jobs</a>
+  </div>
+</div>
+
+<div class="admin-grid admin-grid--sidebar">
+  <div class="stack">
+    <section class="panel">
+      <div class="panel__head">
+        <div>
+          <span class="eyebrow">Stored watchlists</span>
+          <h3>Monitored services</h3>
+        </div>
+        <span class="mono-label">{{ watchlists|length }} total</span>
+      </div>
+      {% if watchlists %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>Watchlist</th><th>Enabled</th><th>Interval</th><th>Targets</th><th>Events</th><th>Last run</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            {% for w in watchlists %}
+            <tr>
+              <td>
+                <div class="doc-cell">
+                  <a class="doc-cell__title" href="{{ url_for('dashboard.watchlist_detail', watchlist_id=w._id|string) }}">{{ w.name }}</a>
+                  <span class="doc-cell__url">{{ w.target_count|default(0) }} target{% if w.target_count|default(0) != 1 %}s{% endif %} · {{ w.state_count|default(0) }} in state</span>
+                  {% if w.labels %}<span class="chip-row" style="margin-top: 6px;">{% for tag in w.labels %}<span class="chip">{{ tag }}</span>{% endfor %}</span>{% endif %}
+                </div>
+              </td>
+              <td>{% if w.enabled %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>enabled</span>{% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>paused</span>{% endif %}</td>
+              <td class="mono-sm">{{ w.interval_minutes }} min</td>
+              <td class="mono-sm">{{ w.target_count|default(0) }}</td>
+              <td class="mono-sm">{{ w.event_count|default(0) }}</td>
+              <td class="mono-sm">
+                {% if w.last_run_at %}{{ w.last_run_at|datetimeformat }}{% if w.last_status %} · {{ w.last_status }}{% endif %}{% else %}never{% endif %}
+                {% if w.last_eval_at %}<br><span class="muted">eval: {{ w.last_checked|default(0) }} checked · {{ w.last_events|default(0) }} changes</span>{% endif %}
+              </td>
+              <td>
+                {% if w.last_batch_id %}<a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.job_detail', batch_id=w.last_batch_id|string) }}">{{ ui.icon('eye') }} Watch</a>{% endif %}
+                <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.watchlist_detail', watchlist_id=w._id|string) }}">Open</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="muted" style="font-size: 13px;">No watchlists yet — create one with the form on the right.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <div class="panel__head">
+        <div>
+          <span class="eyebrow">Recent changes</span>
+          <h3>Latest watch events</h3>
+        </div>
+        <span class="mono-label">newest first</span>
+      </div>
+      {% if recent_events %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Detected</th><th>Kind</th><th>URL</th><th>Detail</th></tr></thead>
+          <tbody>
+            {% for e in recent_events %}
+            <tr>
+              <td class="mono-sm">{{ e.detected_at|datetimeformat if e.detected_at else '—' }}</td>
+              <td>
+                {% if e.kind == 'appeared' %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>appeared</span>
+                {% elif e.kind == 'disappeared' %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>disappeared</span>
+                {% elif e.kind == 'changed' %}<span class="status-pill status-pill--warn"><span class="status-dot"></span>changed</span>
+                {% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>{{ e.kind }}</span>{% endif %}
+              </td>
+              <td><code class="mono-url">{{ e.url }}</code></td>
+              <td style="font-size: 12px; overflow-wrap: anywhere;">{{ e.detail }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="muted" style="font-size: 13px;">No change events recorded yet — the first run of a watchlist records a silent baseline.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="side-stack">
+    <section class="panel">
+      <div class="panel__head">
+        <div>
+          <span class="eyebrow">New watchlist</span>
+          <h3>Create a watchlist</h3>
+        </div>
+      </div>
+      <form class="form-stack" method="POST" action="{{ url_for('dashboard.watchlists') }}" id="watchlist-form">
+        {{ form.csrf_token() }}
+        <div class="field">
+          <label for="name">Watchlist name</label>
+          {{ form.name(class="input", id="name") }}
+        </div>
+        <div class="field">
+          <label for="labels">Tags</label>
+          {{ form.labels(class="input", id="labels") }}
+        </div>
+        <div class="field">
+          <label for="interval_minutes">Check every (minutes)</label>
+          {{ form.interval_minutes(class="input", id="interval_minutes") }}
+          <span class="field__hint">The first check runs one interval after saving; use <strong>Run now</strong> on the detail page to start immediately.</span>
+        </div>
+        <div class="field">
+          <label for="targets">Onion URLs to watch</label>
+          {{ form.targets(class="textarea input--mono", id="targets", rows="7", placeholder="http://<56-character-v3-address>.onion/page") }}
+          <span class="field__hint">One URL per line. Only valid v3 onion URLs are kept.</span>
+        </div>
+        <label class="checkbox">{{ form.enabled() }}<span>Enabled</span></label>
+        <div>{{ form.submit_save(class="btn btn--primary btn--lg") }}</div>
+      </form>
+    </section>
+    <div class="panel">
+      <span class="eyebrow">How change detection works</span>
+      <h2>What gets reported</h2>
+      <ul class="steps">
+        <li><strong>Baseline</strong> — first observation of a target stores its state silently (no event, no alert).</li>
+        <li><strong>appeared</strong> — a target that was not 2xx answers 2xx again.</li>
+        <li><strong>disappeared</strong> — a live target stops answering 2xx (timeout or error status).</li>
+        <li><strong>changed</strong> — title or content hash differs; body size delta and link-count delta are recorded in the event detail.</li>
+        <li>Each run is a watch job; results are evaluated when the batch finishes, and alerts go to the configured channels.</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+{% endblock %}

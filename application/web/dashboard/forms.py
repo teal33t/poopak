@@ -8,12 +8,16 @@ statistics range selection, seed studio submission and batch requeueing.
 from flask_wtf import FlaskForm
 from flask_wtf.file import FileField, FileRequired
 from wtforms import BooleanField, DateField, HiddenField, IntegerField, SelectField, StringField, SubmitField, TextAreaField, validators
-from wtforms.validators import Length, NumberRange, Optional
+from wtforms.validators import DataRequired, Length, NumberRange, Optional
 
 from application.crawler.url_policy import CrawlPolicy, policy_from_preset
 
 DEPTH_CHOICES = [("unlimited", "Unlimited — onion-only breadth-first")] + [
     (str(level), f"{level} — {'seeds only' if level == 0 else 'follow links'}") for level in range(10)
+]
+PRIORITY_CHOICES = [
+    ("normal", "Normal"),
+    ("high", "High — preempts normal batches"),
 ]
 PRESET_CHOICES = [
     ("coverage", "Coverage — balanced (default)"),
@@ -82,6 +86,42 @@ class MultipleOnion(FlaskForm):
         return True
 
 
+def _policy_from_form(form) -> CrawlPolicy:
+    """Build a CrawlPolicy from a form's preset plus any filled override fields."""
+    overrides = {}
+    depth_field = getattr(form, "target_depth", None)
+    depth = depth_field.data if depth_field is not None else ""
+    if depth == "unlimited":
+        overrides["target_depth"] = None
+    elif depth not in ("", None):
+        overrides["target_depth"] = int(depth)
+    for name in (
+        "max_pages_per_host",
+        "max_pages_per_batch",
+        "max_duration_hours",
+        "concurrency_total",
+        "concurrency_per_host",
+        "request_timeout",
+        "per_host_delay_ms",
+    ):
+        field = getattr(form, name, None)
+        if field is not None and field.data is not None:
+            overrides[name] = field.data
+    screenshot = getattr(form, "screenshot_policy", None)
+    if screenshot is not None and screenshot.data:
+        overrides["screenshot_policy"] = screenshot.data
+    for name in ("include_regex", "exclude_regex"):
+        field = getattr(form, name, None)
+        value = (field.data or "").strip() if field is not None else ""
+        if value:
+            overrides[name] = value
+    inherit = getattr(form, "inherit_labels", None)
+    overrides["inherit_labels"] = bool(inherit.data) if inherit is not None else True
+    preset_field = getattr(form, "preset", None)
+    preset_name = (preset_field.data if preset_field is not None else "") or "coverage"
+    return policy_from_preset(preset_name, **overrides)
+
+
 class SeedStudioForm(FlaskForm):
     """
     Seed Studio: paste or upload a seed list, preview the classification,
@@ -101,6 +141,7 @@ class SeedStudioForm(FlaskForm):
 
     preset = SelectField("Coverage preset", choices=PRESET_CHOICES, default="coverage")
     target_depth = SelectField("Depth override", choices=[("", "Preset default (unlimited)")] + DEPTH_CHOICES, default="")
+    priority = SelectField("Queue priority", choices=PRIORITY_CHOICES, default="normal")
 
     max_pages_per_host = IntegerField(
         "Pages per host", validators=[Optional(), NumberRange(1, 5000)], render_kw={"placeholder": "300"}
@@ -133,32 +174,26 @@ class SeedStudioForm(FlaskForm):
 
     def policy(self) -> CrawlPolicy:
         """Build the CrawlPolicy from the preset plus any filled overrides."""
-        overrides = {}
-        depth = self.target_depth.data
-        if depth == "unlimited":
-            overrides["target_depth"] = None
-        elif depth not in ("", None):
-            overrides["target_depth"] = int(depth)
-        for name in (
-            "max_pages_per_host",
-            "max_pages_per_batch",
-            "max_duration_hours",
-            "concurrency_total",
-            "concurrency_per_host",
-            "request_timeout",
-            "per_host_delay_ms",
-        ):
-            value = getattr(self, name).data
-            if value is not None:
-                overrides[name] = value
-        if self.screenshot_policy.data:
-            overrides["screenshot_policy"] = self.screenshot_policy.data
-        for name in ("include_regex", "exclude_regex"):
-            value = (getattr(self, name).data or "").strip()
-            if value:
-                overrides[name] = value
-        overrides["inherit_labels"] = bool(self.inherit_labels.data)
-        return policy_from_preset(self.preset.data or "coverage", **overrides)
+        return _policy_from_form(self)
+
+
+class ScheduleForm(SeedStudioForm):
+    """Create or edit a recurring seed schedule (reuses Seed Studio's seed and policy fields)."""
+
+    name = StringField("Schedule name", validators=[DataRequired(), Length(max=160)], render_kw={"placeholder": "e.g. Daily directory sweep"})
+    interval_minutes = IntegerField("Repeat every (minutes)", default=1440, validators=[DataRequired(), NumberRange(1, 100000)])
+    submit_save = SubmitField("Save schedule")
+
+
+class WatchlistForm(FlaskForm):
+    """Create or edit a watchlist."""
+
+    name = StringField("Watchlist name", validators=[DataRequired(), Length(max=160)], render_kw={"placeholder": "e.g. News onions"})
+    labels = StringField("Tags", validators=[Optional(), Length(max=600)], render_kw={"placeholder": "news, monitoring"})
+    interval_minutes = IntegerField("Check every (minutes)", default=1440, validators=[DataRequired(), NumberRange(1, 100000)])
+    targets = TextAreaField("Onion URLs to watch", render_kw={"placeholder": "http://<56-character-v3-address>.onion/page"})
+    enabled = BooleanField("Enabled", default=True)
+    submit_save = SubmitField("Save watchlist")
 
 
 class RequeueForm(FlaskForm):

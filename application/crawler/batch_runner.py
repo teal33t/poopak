@@ -32,6 +32,7 @@ from application.config.constants import (
     HTTP_SERVICE_UNAVAILABLE,
     MAX_LINKS_PER_PAGE_DOC,
     QUEUE_BATCH,
+    QUEUE_BATCH_HIGH,
 )
 from application.crawler.batch_events import BatchEvents, RedisLogHandler
 from application.crawler.curl import FetchResult, fetch
@@ -1127,6 +1128,15 @@ def _notify(batches: SeedBatchRepository, batch_id: Any, event: str, settings: S
         batch.setdefault("status", event.split(".")[-1])
         logger.info(f"Batch {batch_id} {event} ({batch.get('stop_reason') or 'done'})")
         notify_batch(batch, event, settings)
+        if batch.get("source") == "watchlist":
+            try:
+                from application.services.watch_service import WatchService
+
+                result = WatchService(batches.database, QueueFactory(settings), settings).evaluate_batch(batch_id)
+                if result:
+                    logger.info(f"Watchlist evaluation for batch {batch_id}: {result['checked']} checked, {result['events']} change(s)")
+            except Exception as exc:
+                logger.warning(f"Watchlist evaluation failed for batch {batch_id}: {exc}")
     except Exception as exc:
         logger.warning(f"Could not send {event} notification: {exc}")
 
@@ -1165,7 +1175,8 @@ def enqueue_batch_slice(
     )
     if not batch:
         return None
-    queue = queue_factory.get_queue(WorkerType.CRAWLER, QUEUE_BATCH)
+    queue_name = QUEUE_BATCH_HIGH if (batch.get("priority") or "normal") == "high" else QUEUE_BATCH
+    queue = queue_factory.get_queue(WorkerType.CRAWLER, queue_name)
     # One page can spend at most request_timeout * max_attempts on a single
     # hop; redirects only add time on successful (fast) hops. The RQ job
     # timeout must stay above slice + slowest in-flight page + screenshot drain.

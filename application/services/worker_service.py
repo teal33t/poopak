@@ -12,7 +12,7 @@ from redis import Redis
 from rq import Queue, Worker
 
 from application.config import Settings
-from application.config.constants import QUEUE_BATCH, QUEUE_HIGH_PRIORITY
+from application.config.constants import QUEUE_BATCH, QUEUE_BATCH_HIGH, QUEUE_HIGH_PRIORITY
 from application.infrastructure.queue import WorkerType
 
 logger = logging.getLogger(__name__)
@@ -145,4 +145,4 @@ class WorkerService:
             queue_name: Name of the queue to process (default: "high")
         """
         _configure_worker_logging()
-        self.start_worker(WorkerType.CRAWLER, queue_name, extra_queues=[QUEUE_BATCH])
+        self.start_worker(WorkerType.CRAWLER, queue_name, extra_queues=[QUEUE_BATCH_HIGH, QUEUE_BATCH])

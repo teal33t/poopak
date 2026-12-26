@@ -19,7 +19,9 @@
       <span id="batch-status-pill" class="status-pill {% if s.status == 'running' %}status-pill--info{% elif s.status == 'completed' %}status-pill--ok{% elif s.status in ['paused', 'budget_exhausted'] %}status-pill--warn{% elif s.status == 'failed' %}status-pill--danger{% else %}status-pill--muted{% endif %}"><span class="status-dot"></span>{% if s.status == 'budget_exhausted' %}budget exhausted{% else %}{{ s.status }}{% endif %}</span>
       <span class="mono-label">{{ batch_id }}</span>
       <span class="mono-label">by {{ s.submitted_by or 'admin' }}</span>
-      <span class="mono-label">{{ s.source or 'studio' }} · preset {{ s.preset or 'custom' }}</span>
+      <span class="mono-label">{{ s.source or 'studio' }} · preset {{ s.preset or 'custom' }} · priority {{ s.priority|default('normal') }}</span>
+      {% if s.schedule_id %}<a class="mono-label link-subtle" href="{{ url_for('dashboard.schedule_detail', schedule_id=s.schedule_id) }}">schedule {{ s.schedule_id[:8] }}…</a>{% endif %}
+      {% if s.watchlist_id %}<a class="mono-label link-subtle" href="{{ url_for('dashboard.watchlist_detail', watchlist_id=s.watchlist_id) }}">watchlist {{ s.watchlist_id[:8] }}…</a>{% endif %}
       {% if s.requeue_of %}<a class="mono-label link-subtle" href="{{ url_for('dashboard.job_detail', batch_id=s.requeue_of) }}">requeue of {{ s.requeue_of[:8] }}…</a>{% endif %}
       {% if s.labels %}{% for tag in s.labels %}<span class="chip">{{ tag }}</span>{% endfor %}{% endif %}
     </div>
@@ -49,6 +51,8 @@
       <button class="btn btn--primary btn--sm" type="submit">{{ ui.icon('restart') }} Retry failed &amp; skipped</button>
     </form>
     {% endif %}
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_jobs', batch_id=batch_id, format='csv') }}">{{ ui.icon('download') }} CSV</a>
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_jobs', batch_id=batch_id, format='json') }}">{{ ui.icon('download') }} JSON</a>
   </div>
 </div>
 

@@ -11,9 +11,10 @@ import json
 import logging
 import os
 import time
+import re
 from typing import Any, Dict, Optional
 
-from flask import Response, abort, current_app, flash, jsonify, redirect, render_template, request, url_for
+from flask import Response, abort, current_app, flash, jsonify, redirect, render_template, request, stream_with_context, url_for
 from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
 
@@ -117,6 +118,7 @@ def seeds(seed_service: SeedService = None, job_service: JobService = None, sett
                         submitted_by=current_user.get_id() or "admin",
                         excluded_urls=[str(item) for item in excluded],
                         source_file=stored_name,
+                        priority=form.priority.data or "normal",
                     )
                 except ValidationError as exc:
                     flash(str(exc), "danger")
@@ -156,6 +158,18 @@ def jobs(job_service: JobService = None) -> Any:
     return render_template("dashboard/jobs.html", batches=batches, active_count=len(active), search_form=search_form)
 
 
+@dashboardbp.route("/jobs/export")
+@login_required
+@inject_services("export_service")
+def export_batches(export_service=None) -> Response:
+    """CSV of every crawl batch with its policy summary and stats."""
+    return Response(
+        stream_with_context(export_service.batches_csv()),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=poopak_batches.csv"},
+    )
+
+
 @dashboardbp.route("/jobs/<batch_id>")
 @login_required
 @inject_services("job_service")
@@ -193,6 +207,28 @@ def job_status(batch_id: str, job_service: JobService = None) -> Response:
     response = jsonify(snapshot)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@dashboardbp.route("/jobs/<batch_id>/export")
+@login_required
+@inject_services("export_service", "job_service")
+def export_jobs(batch_id: str, export_service=None, job_service: JobService = None) -> Response:
+    """Per-batch job export as CSV (default) or JSON (?format=json)."""
+    if job_service.batches.find_by_id(batch_id) is None:
+        abort(404)
+    fmt = (request.args.get("format") or "csv").lower()
+    safe_id = re.sub(r"[^0-9a-f]", "", batch_id) or "batch"
+    if fmt == "json":
+        return Response(
+            stream_with_context(export_service.jobs_json(batch_id)),
+            mimetype="application/json",
+            headers={"Content-Disposition": f"attachment; filename=poopak_jobs_{safe_id}.json"},
+        )
+    return Response(
+        stream_with_context(export_service.jobs_csv(batch_id)),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f"attachment; filename=poopak_jobs_{safe_id}.csv"},
+    )
 
 
 @dashboardbp.route("/jobs/<batch_id>/<action>", methods=["POST"])

@@ -240,6 +240,57 @@ class SearchService:
             )
             raise DatabaseConnectionError(f"Failed to load directory: {str(e)}")
 
+    def get_service_directory(
+        self, page_number: int, items_per_page: int, alive_only: bool = True
+    ) -> Tuple[List[Dict], int]:
+        """
+        List onion services grouped by host: one entry per onion_host.
+
+        Args:
+            page_number: Page number (1-indexed)
+            items_per_page: Services per page
+            alive_only: Only hosts with at least one HTTP 200 page; page counts
+                then reflect alive pages only
+
+        Returns:
+            Tuple of (service groups, total number of services)
+        """
+        try:
+            skip = (page_number - 1) * items_per_page
+            collection = self.document_repository.collection
+            match = {"onion_host": {"$nin": [None, ""]}}
+            if alive_only:
+                match["status"] = HTTP_OK
+            count_rows = list(collection.aggregate([{"$match": match}, {"$group": {"_id": "$onion_host"}}, {"$count": "n"}]))
+            total = int(count_rows[0]["n"]) if count_rows else 0
+            groups = list(
+                collection.aggregate(
+                    [
+                        {"$match": match},
+                        {"$sort": {"seen_time": -1}},
+                        {
+                            "$group": {
+                                "_id": "$onion_host",
+                                "pages": {"$sum": 1},
+                                "alive_pages": {"$sum": {"$cond": [{"$eq": ["$status", HTTP_OK]}, 1, 0]}},
+                                "last_seen": {"$max": "$seen_time"},
+                                "title": {"$first": "$title"},
+                                "url": {"$first": "$url"},
+                                "document_id": {"$first": "$_id"},
+                                "capture_id": {"$first": "$capture_id"},
+                            }
+                        },
+                        {"$sort": {"last_seen": -1, "_id": 1}},
+                        {"$skip": skip},
+                        {"$limit": items_per_page},
+                    ]
+                )
+            )
+            return groups, total
+        except Exception as e:
+            logger.error(f"Error loading service directory page {page_number}: {str(e)}")
+            raise DatabaseConnectionError(f"Failed to load service directory: {str(e)}")
+
     def export_alive_urls(self, batch_size: int = 100) -> List[str]:
         """
         Export all alive onion URLs in batches.

@@ -76,6 +76,14 @@ services:
     volumes:
       - app_files:/application/files
     mem_limit: 512m
+    environment:
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://your-domain.example}
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
+      - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN:-}
+      - ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID:-}
+      - ALERT_EMAIL_RESEND_KEY=${ALERT_EMAIL_RESEND_KEY:-}
+      - ALERT_EMAIL_FROM=${ALERT_EMAIL_FROM:-}
+      - ALERT_EMAIL_TO=${ALERT_EMAIL_TO:-}
 
   crawler-worker:
     volumes:
@@ -90,6 +98,13 @@ services:
       - STALE_SLICE_SECONDS=${STALE_SLICE_SECONDS:-600}
       - DISK_MIN_FREE_GB=${DISK_MIN_FREE_GB:-2}
       - DISK_SCREENSHOT_MIN_FREE_GB=${DISK_SCREENSHOT_MIN_FREE_GB:-4}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://your-domain.example}
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
+      - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN:-}
+      - ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID:-}
+      - ALERT_EMAIL_RESEND_KEY=${ALERT_EMAIL_RESEND_KEY:-}
+      - ALERT_EMAIL_FROM=${ALERT_EMAIL_FROM:-}
+      - ALERT_EMAIL_TO=${ALERT_EMAIL_TO:-}
     healthcheck:
       test: ["CMD-SHELL", "grep -qa run_crawler_worker /proc/1/cmdline || exit 1"]
 
@@ -113,3 +128,42 @@ services:
     mem_limit: 256m
     healthcheck:
       test: ["CMD-SHELL", "grep -qa run_panel_worker /proc/1/cmdline || exit 1"]
+
+  # Recurring seed schedules and watchlists; also recovers dead batch slices.
+  scheduler:
+    image: onion-web-app:prod
+    container_name: onion-scheduler-prod
+    hostname: scheduler
+    restart: always
+    command: bash -c "/wait && python manage.py run_scheduler"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - internal
+    environment:
+      - WAIT_HOSTS=redis:6379,mongodb:27017
+      - WAIT_HOSTS_TIMEOUT=300
+      - WAIT_SLEEP_INTERVAL=5
+      - WAIT_BEFORE_HOSTS=5
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-changeme123}
+      - MONGO_ROOT_USER=${MONGO_ROOT_USER:-admin}
+      - MONGO_ROOT_PASSWORD=${MONGO_ROOT_PASSWORD:-changeme123}
+      - SCHEDULER_TICK_SECONDS=${SCHEDULER_TICK_SECONDS:-20}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://your-domain.example}
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
+      - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN:-}
+      - ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID:-}
+      - ALERT_EMAIL_RESEND_KEY=${ALERT_EMAIL_RESEND_KEY:-}
+      - ALERT_EMAIL_FROM=${ALERT_EMAIL_FROM:-}
+      - ALERT_EMAIL_TO=${ALERT_EMAIL_TO:-}
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD-SHELL", "grep -qa run_scheduler /proc/1/cmdline || exit 1"]
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
