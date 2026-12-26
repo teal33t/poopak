@@ -7,12 +7,15 @@ import unittest
 from unittest import mock
 
 from application.config import Settings
-from application.crawler.archive_service import archive_files
+from application.crawler.archive_service import archive_files, enqueue_archive
 from application.crawler.browser_render import (
     RenderResult,
+    RenderUnavailable,
     _is_allowed_request,
     build_splash_url,
     needs_js_render,
+    parse_splash_result,
+    render_page,
     should_render_page,
 )
 from application.crawler.url_policy import CrawlPolicy, JS_RENDER_MODES, policy_from_preset
@@ -114,6 +117,32 @@ class JsRenderPolicyTests(unittest.TestCase):
         self.assertIn("url=http%3A%2F%2F", url)
         self.assertIn("proxy=socks5%3A%2F%2Ftorpool%3A5566", url)
         self.assertIn("full=1", url)
+        self.assertIn("allowed_domains=onion", url)
+
+    def test_splash_result_rejects_clearnet_final_url(self):
+        with self.assertRaises(RenderUnavailable):
+            parse_splash_result({"url": "https://example.com/", "html": "<html></html>"}, f"http://{ONION}/")
+        with self.assertRaises(RenderUnavailable):
+            parse_splash_result({"url": f"http://{ONION}/", "html": ""}, f"http://{ONION}/")
+
+    def test_splash_result_accepts_onion_html_and_png(self):
+        import base64
+
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 16
+        payload = {"url": f"http://{ONION}/page", "html": "<html><body>hi</body></html>", "png": base64.b64encode(png).decode()}
+        result = parse_splash_result(payload, f"http://{ONION}/", screenshot=True)
+        self.assertEqual(result.engine, "splash")
+        self.assertEqual(result.final_url, f"http://{ONION}/page")
+        self.assertEqual(result.png, png)
+        self.assertIn("hi", result.html)
+        no_image = parse_splash_result({"url": f"http://{ONION}/", "html": "<p>x</p>", "png": "not-base64"}, f"http://{ONION}/", screenshot=True)
+        self.assertIsNone(no_image.png)
+
+    def test_render_page_rejects_clearnet_url(self):
+        with self.assertRaises(RenderUnavailable):
+            render_page("https://example.com/")
+        with self.assertRaises(RenderUnavailable):
+            render_page("http://" + "a" * 16 + ".onion/")
 
 
 class ArchiveTests(unittest.TestCase):
@@ -127,6 +156,31 @@ class ArchiveTests(unittest.TestCase):
         result = RenderResult(url="u", final_url="u", engine="splash", html="<p>x</p>")
         self.assertIsNone(result.pdf)
         self.assertIsNone(result.png)
+
+    def test_enqueue_failure_resets_archive_status(self):
+        from types import SimpleNamespace
+
+        updates = []
+
+        class FakeCollection:
+            def update_one(self, filt, update):
+                updates.append((filt, update))
+                return SimpleNamespace(matched_count=1, modified_count=1)
+
+        class FakeDatabase:
+            def __getitem__(self, key):
+                return FakeCollection()
+
+        class FailingQueueFactory:
+            def get_queue(self, *args, **kwargs):
+                raise RuntimeError("redis down")
+
+        settings = Settings()
+        with self.assertRaises(RuntimeError):
+            enqueue_archive("64a1b2c3d4e5f6a7b8c9d0e1", FakeDatabase(), FailingQueueFactory(), settings)
+        statuses = [update["$set"].get("archive_status") for _, update in updates]
+        self.assertEqual(statuses, ["queued", "failed"])
+        self.assertIn("Could not queue", updates[-1][1]["$set"]["archive_error"])
 
 
 class TorStatsTests(unittest.TestCase):
@@ -263,6 +317,32 @@ class McpProtocolTests(unittest.TestCase):
         self.assertEqual(invalid["error"]["code"], -32600)
         bad_call = handle_rpc(ctx, token, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {}})
         self.assertEqual(bad_call["error"]["code"], -32602)
+
+    def test_resources_read_requires_read_scope(self):
+        ctx = self.FakeCtx()
+        denied = handle_rpc(
+            ctx,
+            {"scopes": ["submit"]},
+            {"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": "poopak://documents/x"}},
+        )
+        self.assertEqual(denied["error"]["code"], -32001)
+        self.assertIn("read", denied["error"]["message"])
+        no_scope = handle_rpc(
+            ctx,
+            {"scopes": []},
+            {"jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": {"uri": "poopak://documents/x"}},
+        )
+        self.assertEqual(no_scope["error"]["code"], -32001)
+
+    def test_screenshot_path_rejects_traversal(self):
+        from application.mcp.tools import screenshot_path
+
+        settings = Settings()
+        settings.SCREENSHOT_UPLOAD_DIR = "/tmp/screens/"
+        self.assertIsNone(screenshot_path(settings, "../etc/passwd"))
+        self.assertIsNone(screenshot_path(settings, "a/b"))
+        self.assertIsNone(screenshot_path(settings, ""))
+        self.assertEqual(screenshot_path(settings, "abc123"), "/tmp/screens/abc123.png")
 
     def test_scope_enforced_before_handler(self):
         ctx = self.FakeCtx()

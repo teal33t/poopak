@@ -86,6 +86,8 @@ def handle_rpc(ctx, token: Dict[str, Any], request: Any) -> Optional[Dict[str, A
         if method == "resources/templates/list":
             return ok({"resourceTemplates": resource_templates()})
         if method == "resources/read":
+            if "read" not in (token.get("scopes") or []):
+                return None if is_notification else _error(req_id, -32001, "Token lacks the 'read' scope required for resources")
             uri = params.get("uri")
             if not isinstance(uri, str) or not uri:
                 return None if is_notification else _error(req_id, -32602, "Invalid params: uri required")

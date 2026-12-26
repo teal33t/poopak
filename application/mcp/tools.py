@@ -10,6 +10,7 @@ import base64
 import json
 import logging
 import os
+import re
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -21,6 +22,17 @@ from application.services.seed_service import normalize_labels
 from application.utils.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
+
+CAPTURE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
+MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024
+
+
+def screenshot_path(settings, capture_id: Any) -> Optional[str]:
+    """Resolve a capture id to a screenshot file path, rejecting unsafe names."""
+    capture = str(capture_id or "")
+    if not CAPTURE_ID_RE.match(capture):
+        return None
+    return os.path.join(settings.SCREENSHOT_UPLOAD_DIR, f"{capture}.png")
 
 
 class JsonRpcError(Exception):
@@ -221,12 +233,14 @@ def _tool_get_screenshot(ctx, token, args):
     capture = doc.get("capture_id")
     if not capture:
         return _error_result("No screenshot captured for this document")
-    path = os.path.join(ctx.settings.SCREENSHOT_UPLOAD_DIR, f"{capture}.png")
+    path = screenshot_path(ctx.settings, capture)
+    if path is None:
+        return _error_result("Screenshot reference is invalid")
     if not os.path.isfile(path):
         return _error_result("Screenshot file is missing on disk")
     with open(path, "rb") as handle:
         data = handle.read()
-    if len(data) > 5 * 1024 * 1024:
+    if len(data) > MAX_SCREENSHOT_BYTES:
         return _error_result("Screenshot is larger than 5 MB")
     metadata = {
         "document_id": str(doc["_id"]),
@@ -846,9 +860,11 @@ def read_resource(ctx, uri: str) -> Dict[str, Any]:
         doc = _doc_or_none(ctx, {"document_id": parts[1]})
         if doc is None or not doc.get("capture_id"):
             raise JsonRpcError(-32002, "Resource not found")
-        path = os.path.join(ctx.settings.SCREENSHOT_UPLOAD_DIR, f"{doc['capture_id']}.png")
-        if not os.path.isfile(path):
+        path = screenshot_path(ctx.settings, doc.get("capture_id"))
+        if path is None or not os.path.isfile(path):
             raise JsonRpcError(-32002, "Resource not found")
+        if os.path.getsize(path) > MAX_SCREENSHOT_BYTES:
+            raise JsonRpcError(-32002, "Screenshot is larger than 5 MB")
         with open(path, "rb") as handle:
             data = handle.read()
         return {"contents": [{"uri": uri, "mimeType": "image/png", "blob": base64.b64encode(data).decode("ascii")}]}
