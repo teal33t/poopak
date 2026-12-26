@@ -1,26 +1,16 @@
-# Local deployment override for /opt/app on example.com.
-# Host ports 80/443 belong to the shared Caddy (shared-proxy).
-# nginx stays bound to localhost for debugging and joins external_proxy_network
-# as `poopak`, so Caddy reaches it as poopak:80 (same pattern as s2studio).
+# Production deployment overlay for docker-compose.prod.yml.
+# Adds the shared application files volume, official Redis 7.2 image,
+# container resource limits, the local Tor 0.4.9 image with an internal
+# ControlPort, the scheduler service and worker runtime settings.
+# nginx keeps the base ports 80/443; put your own TLS reverse proxy in front
+# and set PUBLIC_BASE_URL in .env for your host.
 volumes:
   app_files:
     driver: local
     name: onion-crawler-files-prod
 
-networks:
-  caddy_net:
-    external: true
-    name: external_proxy_network
-
 services:
   server:
-    ports: !override
-      - "127.0.0.1:8080:80"
-    networks:
-      app-tier: {}
-      caddy_net:
-        aliases:
-          - poopak
     mem_limit: 128m
     healthcheck:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:80/ || exit 1"]
@@ -79,7 +69,7 @@ services:
       - app_files:/application/files
     mem_limit: 512m
     environment:
-      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://your-domain.example}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost}
       - TOR_CONTROL_HOST=torpool
       - TOR_CONTROL_PORT=9051
       - TOR_CONTROL_PASSWORD=${TOR_CONTROL_PASSWORD:-${REDIS_PASSWORD:-changeme123}}
@@ -107,7 +97,7 @@ services:
       - TOR_CONTROL_HOST=torpool
       - TOR_CONTROL_PORT=9051
       - TOR_CONTROL_PASSWORD=${TOR_CONTROL_PASSWORD:-${REDIS_PASSWORD:-changeme123}}
-      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://your-domain.example}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost}
       - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
       - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN:-}
       - ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID:-}
@@ -161,7 +151,7 @@ services:
       - MONGO_ROOT_USER=${MONGO_ROOT_USER:-admin}
       - MONGO_ROOT_PASSWORD=${MONGO_ROOT_PASSWORD:-changeme123}
       - SCHEDULER_TICK_SECONDS=${SCHEDULER_TICK_SECONDS:-20}
-      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://your-domain.example}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost}
       - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
       - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN:-}
       - ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID:-}
