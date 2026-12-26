@@ -78,3 +78,17 @@ def describe_filters(filters: Mapping[str, Any]) -> str:
     if filters.get("depth_max") is not None:
         parts.append(f"depth ≤ {filters['depth_max']}")
     return " · ".join(parts) if parts else "no filters"
+
+def safe_next_url(value: Any, fallback: str) -> str:
+    """
+    Return a same-origin relative path from user input, else the fallback.
+
+    Rejects absolute URLs, protocol-relative paths and backslash forms that
+    browsers may normalize into another host.
+    """
+    candidate = str(value or "").strip()
+    if not candidate.startswith("/") or candidate.startswith("//"):
+        return fallback
+    if "\\" in candidate or any(ord(char) < 32 for char in candidate):
+        return fallback
+    return candidate

@@ -10,6 +10,8 @@ import logging
 
 from flask import abort, current_app, jsonify, render_template, request
 
+from application.services.share_service import public_report
+
 from . import sharebp
 
 logger = logging.getLogger(__name__)
@@ -21,7 +23,7 @@ def view_share(token: str):
     record = current_app.share_service.resolve(token)
     if record is None:
         abort(404)
-    report = current_app.export_service.batch_report(record["batch_id"])
+    report = public_report(current_app.export_service.batch_report(record["batch_id"]))
     if report is None:
         abort(404)
     if request.args.get("format") == "json":

@@ -19,6 +19,21 @@ logger = logging.getLogger(__name__)
 SHARE_TTL_CHOICES = [(24, "24 hours"), (168, "7 days"), (720, "30 days")]
 SHARE_TTL_MAX_HOURS = 24 * 365
 
+# Internal operator/schedule fields stripped from reports before sharing.
+PUBLIC_BATCH_DROP_FIELDS = ("submitted_by", "requeue_of", "schedule_id", "watchlist_id", "error", "source")
+
+
+def public_report(report: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Copy of a batch report with internal operator/schedule fields removed."""
+    if report is None:
+        return None
+    safe = dict(report)
+    batch = dict(report.get("batch") or {})
+    for key in PUBLIC_BATCH_DROP_FIELDS:
+        batch.pop(key, None)
+    safe["batch"] = batch
+    return safe
+
 
 class ShareService:
     """Creates, resolves and revokes read-only batch share links."""

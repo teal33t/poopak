@@ -65,8 +65,6 @@ def _cron_field(text: str, low: int, high: int) -> Optional[set]:
                 start, end = int(a), int(b)
             except ValueError:
                 return None
-            if len(pieces) == 2:
-                return None  # range with step is not supported
         else:
             try:
                 start = int(base)
