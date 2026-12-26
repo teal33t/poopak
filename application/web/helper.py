@@ -18,10 +18,8 @@ def extract_onions(s: str) -> List[str]:
         List of extracted onion URLs (may include protocol prefix)
     """
     result = []
-    print(s)
     # Extract .onion URLs - validation for v3 format happens downstream
     for m in re.finditer(r"(?:https?://)?(?:www)?(\S*?\.onion)\b", s, re.M | re.IGNORECASE):
         url = str(m.group(0))
         result.append(url)
-    print(result)
     return result

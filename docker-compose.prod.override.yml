@@ -80,7 +80,16 @@ services:
   crawler-worker:
     volumes:
       - app_files:/application/files
-    mem_limit: 256m
+    # The batch runner parses pages in worker threads, so it needs more room
+    # than the legacy single-page crawler did.
+    mem_limit: 640m
+    environment:
+      # Slice length, stale-slice recovery and the disk guard are tunable per
+      # host; see application/config/__init__.py for the defaults.
+      - BATCH_SLICE_SECONDS=${BATCH_SLICE_SECONDS:-240}
+      - STALE_SLICE_SECONDS=${STALE_SLICE_SECONDS:-600}
+      - DISK_MIN_FREE_GB=${DISK_MIN_FREE_GB:-2}
+      - DISK_SCREENSHOT_MIN_FREE_GB=${DISK_SCREENSHOT_MIN_FREE_GB:-4}
     healthcheck:
       test: ["CMD-SHELL", "grep -qa run_crawler_worker /proc/1/cmdline || exit 1"]
 

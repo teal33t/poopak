@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#05080f">
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" type="image/png" sizes="64x64" href="{{ url_for('static', filename='images/favicon-2026.png') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261226') }}">
   <script>try{var t=localStorage.getItem('poopak-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}</script>
 </head>
 <body class="admin-body">
@@ -31,7 +31,8 @@
     <div class="sidebar__section-label">Operations</div>
     <nav class="side-nav" aria-label="Operations">
       <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.dashboard' }}" href="{{ url_for('dashboard.dashboard') }}">{{ ui.icon('activity') }} Dashboard</a>
-      <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.upload_seed' }}" href="{{ url_for('dashboard.upload_seed') }}">{{ ui.icon('upload') }} Upload seed</a>
+      <a class="side-nav__link {{ 'is-active' if request.endpoint in ['dashboard.jobs', 'dashboard.job_detail'] }}" href="{{ url_for('dashboard.jobs') }}">{{ ui.icon('terminal') }} Crawl jobs</a>
+      <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.seeds' }}" href="{{ url_for('dashboard.seeds') }}">{{ ui.icon('upload') }} Seed Studio</a>
       <a class="side-nav__link {{ 'is-active' if request.endpoint == 'scanner.scanner_overview' }}" href="{{ url_for('scanner.scanner_overview') }}">{{ ui.icon('radar') }} Scanner</a>
     </nav>
 

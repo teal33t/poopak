@@ -12,7 +12,6 @@ from typing import Dict
 from application.config import settings
 from application.config.constants import (
     CONNECTION_TIMEOUT,
-    FOLLOWLOCATION,
     HTTP_BAD_REQUEST,
     HTTP_CREATED,
     HTTP_FORBIDDEN,
@@ -48,23 +47,28 @@ SCR_PATH: str = settings.SCREENSHOT_UPLOAD_DIR
 http_codes: Dict[int, str] = HTTP_STATUS_DESCRIPTIONS
 
 
-def get_splash_uri(url):
+def get_splash_uri(url, timeout=45):
     """
     Construct Splash service URI for rendering.
 
     Args:
         url: URL to render
+        timeout: Seconds Splash may spend loading the page
 
     Returns:
         Splash service URI
     """
-    return "http://%s:%d/render.png?url=%s&proxy=socks5://%s:%d" % (
-        splash_host,
-        splash_port,
-        url,
-        tor_pool_url,
-        tor_pool_port,
+    from urllib.parse import urlencode
+
+    query = urlencode(
+        {
+            "url": url,
+            "proxy": "socks5://%s:%d" % (tor_pool_url, tor_pool_port),
+            "timeout": timeout,
+            "wait": 0.5,
+        }
     )
+    return "http://%s:%d/render.png?%s" % (splash_host, splash_port, query)
 
 
 def get_save_path(filename):

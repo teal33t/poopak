@@ -57,6 +57,24 @@ class CrawlerService:
 
         logger.info("CrawlerService initialized")
 
+    def _seed_service(self):
+        """Build a SeedService sharing this service's database and queue factory."""
+        from application.services.seed_service import SeedService
+
+        return SeedService(self._document_repo.database, self._queue_factory, self._settings)
+
+    def _create_batch(self, url: str, label: str, policy, preset: str, source: str) -> str:
+        from application.utils.exceptions import ValidationError as _ValidationError
+
+        service = self._seed_service()
+        try:
+            return service.commit(url, label=label, policy=policy, preset=preset, source=source)
+        except _ValidationError:
+            raise
+        except Exception as exc:
+            logger.error(f"Failed to create crawl batch for {url}: {exc}")
+            raise CrawlerError(f"Failed to enqueue crawl: {exc}")
+
     def crawl_url(
         self,
         url: str,
@@ -70,55 +88,42 @@ class CrawlerService:
         """
         Initiate crawling of a URL.
 
-        This method enqueues a crawl job for the specified URL with the
-        given parameters.
+        Creates a one-seed batch whose policy limits link-following to
+        ``depth`` (0 = only the seed page, up to MAX_CRAWL_DEPTH).
 
         Args:
             url: The URL to crawl
             depth: Crawl depth (0 = no child links, 1+ = follow links)
-            parent_id: ID of parent document if this is a child crawl
-            is_onion: Whether the URL is an onion address
-            in_scope: Whether the URL is in scope for the crawl
-            use_proxy: Whether to use proxy for crawling
-            re_crawl: Whether to re-crawl if URL already exists
+            parent_id: Unused legacy argument
+            is_onion: Unused, the URL classifier decides
+            in_scope: Unused legacy argument
+            use_proxy: Unused, onion fetches always go through Tor
+            re_crawl: Unused, seeds are always fetched
 
         Returns:
-            Job ID of the enqueued crawl task
+            Batch ID of the queued crawl
 
         Raises:
-            ValidationError: If URL or parameters are invalid
-            CrawlerError: If enqueueing the crawl job fails
+            ValidationError: If URL or depth is invalid
+            CrawlerError: If creating the batch fails
         """
-        try:
-            # Validate URL
-            if not url or not isinstance(url, str):
-                raise ValidationError("URL must be a non-empty string")
+        from application.crawler.url_policy import CrawlPolicy
 
-            # Validate depth
-            if depth < 0 or depth > MAX_CRAWL_DEPTH:
-                raise ValidationError(f"Depth must be between 0 and {MAX_CRAWL_DEPTH}")
-
-            logger.info(f"Enqueueing crawl for URL: {url}, depth: {depth}, " f"parent: {parent_id}")
-
-            # Import here to avoid circular dependency
-            from application.crawler.spider import crawl_with_depth
-
-            # Enqueue the crawl job
-            job = self._crawler_queue.enqueue_call(
-                func=crawl_with_depth,
-                args=(url, parent_id, depth, is_onion, in_scope, use_proxy, re_crawl),
-                ttl=JOB_TTL,
-                result_ttl=JOB_RESULT_TTL,
-            )
-
-            logger.info(f"Crawl job enqueued with ID: {job.id}")
-            return job.id
-
-        except ValidationError:
-            raise
-        except Exception as e:
-            logger.error(f"Failed to enqueue crawl for URL {url}: {str(e)}")
-            raise CrawlerError(f"Failed to enqueue crawl: {str(e)}")
+        if not url or not isinstance(url, str):
+            raise ValidationError("URL must be a non-empty string")
+        if depth < 0 or depth > MAX_CRAWL_DEPTH:
+            raise ValidationError(f"Depth must be between 0 and {MAX_CRAWL_DEPTH}")
+        logger.info(f"Enqueueing crawl for URL: {url}, depth: {depth}")
+        policy = CrawlPolicy.from_dict({"target_depth": depth})
+        batch_id = self._create_batch(
+            url,
+            label=f"Single URL crawl (depth {depth})",
+            policy=policy,
+            preset="single_page" if depth == 0 else "custom",
+            source="legacy",
+        )
+        logger.info(f"Crawl batch {batch_id} enqueued for {url}")
+        return batch_id
 
     def save_crawl_result(
         self,
@@ -428,49 +433,34 @@ class CrawlerService:
 
     def enqueue_simple_crawl(self, url: str, timeout: int = JOB_TTL) -> Optional[str]:
         """
-        Enqueue a simple crawl job for a URL with default parameters.
+        Queue a single onion URL with the default coverage policy.
 
-        This is a simplified version of crawl_url for basic crawling needs,
-        typically used when adding new onion URLs from the web interface.
+        Used when a user adds an onion address from the public site: the seed
+        is crawled with unlimited depth, onion-only, under the period's page,
+        per-host and time budgets.
 
         Args:
-            url: The URL to crawl
-            timeout: Job timeout in seconds
+            url: The onion URL to crawl (already normalised by the caller)
+            timeout: Unused legacy argument
 
         Returns:
-            Job ID if successful, None otherwise
+            Batch ID if successful, None otherwise
 
         Raises:
             ValidationError: If URL is invalid
-            CrawlerError: If enqueueing fails
+            CrawlerError: If creating the batch fails
         """
-        try:
-            # Validate URL
-            if not url or not isinstance(url, str):
-                raise ValidationError("URL must be a non-empty string")
+        from application.crawler.url_policy import CrawlPolicy
 
-            logger.info(f"Enqueueing simple crawl for URL: {url}")
-
-            # Import here to avoid circular dependency
-            from application.crawler.spider import crawl_with_depth
-
-            # Enqueue the crawl job with default parameters
-            job = self._crawler_queue.enqueue_call(
-                func=crawl_with_depth,
-                args=(url, None),  # URL and no parent
-                ttl=timeout,
-                result_ttl=JOB_RESULT_TTL,
-            )
-
-            if job and job.id:
-                logger.info(f"Simple crawl job enqueued with ID: {job.id}")
-                return job.id
-            else:
-                logger.warning(f"Failed to get job ID for URL: {url}")
-                return None
-
-        except ValidationError:
-            raise
-        except Exception as e:
-            logger.error(f"Failed to enqueue simple crawl for URL {url}: {str(e)}")
-            raise CrawlerError(f"Failed to enqueue crawl: {str(e)}")
+        if not url or not isinstance(url, str):
+            raise ValidationError("URL must be a non-empty string")
+        logger.info(f"Enqueueing simple crawl for URL: {url}")
+        batch_id = self._create_batch(
+            url,
+            label=f"Public submission: {url[:120]}",
+            policy=CrawlPolicy(),
+            preset="coverage",
+            source="manual",
+        )
+        logger.info(f"Simple crawl batch created with ID: {batch_id}")
+        return batch_id

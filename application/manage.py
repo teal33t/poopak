@@ -8,6 +8,8 @@ to the WorkerService to eliminate code duplication.
 
 from typing import Optional
 
+import logging
+
 import click
 
 from application.config import settings
@@ -126,12 +128,26 @@ def run_crawler_worker(queue: str) -> None:
     """
     Start the crawler worker.
 
-    The crawler worker processes jobs from the crawler queue (Redis DB 3).
+    The crawler worker processes single-URL crawls on the high queue and seed
+    batch slices on the batch queue (Redis DB 3).
 
     Args:
         queue: Name of the queue to process
     """
-    worker_service.start_worker(WorkerType.CRAWLER, queue)
+    worker_service.start_crawler_worker(queue)
+
+
+@click.command(name="reconcile_batches")
+def reconcile_batches() -> None:
+    """Re-queue crawl batch slices whose RQ job or heartbeat died."""
+    from application.infrastructure.database import get_database
+    from application.infrastructure.queue import QueueFactory
+    from application.services.job_service import JobService, prepare_crawl_engine
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    prepare_crawl_engine(settings, get_database(), QueueFactory(settings))
+    count = JobService(get_database(), QueueFactory(settings), settings).reconcile_stale()
+    click.echo(f"Re-queued {count} stale batch(es)")
 
 
 # Register commands with the workers group
@@ -221,6 +237,7 @@ cli.add_command(run_app_worker)
 cli.add_command(run_detector_worker)
 cli.add_command(run_crawler_worker)
 cli.add_command(reindex_elasticsearch)
+cli.add_command(reconcile_batches)
 
 
 if __name__ == "__main__":

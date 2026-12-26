@@ -1,26 +1,86 @@
 """
 HTML content extraction module.
 
-This module provides the Extractor class for parsing HTML and extracting
-structured data including links, images, emails, and cryptocurrency addresses.
+Parses crawled pages with lxml and extracts links resolved against the final
+page URL, anchor text, body text, title, images, e-mail addresses,
+cryptocurrency addresses and the onion hosts mentioned anywhere on the page.
+
+lxml is used directly (rather than through BeautifulSoup) because the crawler
+parses thousands of pages in worker threads with a small memory budget.
 """
 
 import logging
 import re
-from typing import Dict, List, Optional
-from urllib.parse import urlparse, urlunparse
+from typing import Any, Dict, List, Optional
+from urllib.parse import urljoin, urlsplit
 
-from bs4 import BeautifulSoup
+from lxml import html as lxml_html
+
+from application.crawler.url_policy import extract_onion_hosts
 
 logger = logging.getLogger(__name__)
+
+# Schemes that never lead to a crawlable page.
+SKIPPED_SCHEMES = (
+    "javascript:",
+    "mailto:",
+    "tel:",
+    "sms:",
+    "magnet:",
+    "ftp:",
+    "data:",
+    "irc:",
+    "ircs:",
+    "bitcoin:",
+    "monero:",
+    "file:",
+    "about:",
+    "blob:",
+)
+
+# Elements whose text is not page content.
+TEXT_SKIP_TAGS = {"script", "style", "noscript", "template", "head", "title", "svg"}
+# Block-level elements are separated by a space so words never run together.
+BLOCK_TAGS = {
+    "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "fieldset", "figcaption",
+    "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav",
+    "ol", "p", "pre", "section", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "ul",
+}
+
+MAX_ANCHOR_TEXT = 200
+MAX_TITLE_LENGTH = 500
+MAX_LIST_ITEMS = 500
+MAX_BODY_CHARS = 1000000
+
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+PGP_RE = re.compile(r"-----BEGIN PGP PUBLIC KEY BLOCK-----.*?-----END PGP PUBLIC KEY BLOCK-----", re.DOTALL)
+BTC_RE = re.compile(r"(?<![A-Za-z0-9])(?:[13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[a-zA-HJ-NP-Z0-9]{20,62})(?![A-Za-z0-9])")
+ETH_RE = re.compile(r"(?<![A-Za-z0-9])0x[a-fA-F0-9]{40}(?![A-Za-z0-9])")
+XMR_RE = re.compile(r"(?<![A-Za-z0-9])4[0-9AB][1-9A-HJ-NP-Za-km-z]{93}(?![A-Za-z0-9])")
+XML_DECLARATION_RE = re.compile(r"^\s*<\?xml[^>]*\?>", re.IGNORECASE)
+META_REFRESH_URL_RE = re.compile(r"url\s*=\s*[\"']?([^\"';\s]+)", re.IGNORECASE)
+
+
+def _unique(items: List[str], limit: int = MAX_LIST_ITEMS) -> List[str]:
+    """Keep first occurrences, in order, up to the limit."""
+    seen = set()
+    result = []
+    for item in items:
+        if item not in seen:
+            seen.add(item)
+            result.append(item)
+            if len(result) >= limit:
+                break
+    return result
 
 
 class Extractor:
     """
     HTML content extractor for web crawling.
 
-    Parses HTML content and extracts structured data including links, images,
-    text content, emails, and cryptocurrency addresses.
+    Extracts structured data from a page: links with anchor text, visible body
+    text, title, images, e-mail and cryptocurrency addresses, and onion hosts
+    mentioned in text.
     """
 
     def __init__(self, base_url: str, html: str) -> None:
@@ -28,209 +88,312 @@ class Extractor:
         Initialize the HTML extractor.
 
         Args:
-            base_url: Base URL of the page (used for resolving relative URLs)
-            html: Raw HTML content to parse
+            base_url: Final URL of the page; relative links are resolved
+                against it (or against a <base href> when the page has one)
+            html: Decoded HTML source
         """
-        self.html = html
-        self.soup = BeautifulSoup(html, "lxml")
         self.base_url = base_url
+        self.raw_html = html or ""
+        self.tree = self._parse(self.raw_html)
+        self._body: Optional[str] = None
+        self.link_base_url = self._find_link_base()
 
-    def get_links(self) -> List[Dict[str, any]]:
+    @staticmethod
+    def _parse(html: str) -> Optional[Any]:
+        # Parsers are not thread-safe, so every extractor owns its own. It must
+        # be lxml.html's parser class: a plain etree.HTMLParser yields bare
+        # elements without text_content().
+        parser = lxml_html.HTMLParser(recover=True, no_network=True)
+        source = XML_DECLARATION_RE.sub("", html, count=1) if html.lstrip().startswith("<?xml") else html
+        try:
+            return lxml_html.fromstring(source, parser=parser)
+        except Exception as exc:  # lxml raises several parser exception types
+            logger.debug("HTML parse failed, falling back to text: %s", exc)
+            return None
+
+    def _find_link_base(self) -> str:
+        """Return the URL relative links resolve against."""
+        if self.tree is None:
+            return self.base_url
+        try:
+            base_tags = self.tree.xpath("//base[@href]/@href")
+        except Exception:  # pragma: no cover - defensive
+            return self.base_url
+        for href in base_tags:
+            resolved = self.resolve(href, base_url=self.base_url)
+            if resolved:
+                return resolved
+        return self.base_url
+
+    def resolve(self, href: str, base_url: Optional[str] = None) -> Optional[str]:
         """
-        Extract all links from the HTML.
+        Resolve one href to an absolute web URL.
 
-        Parses all anchor tags and extracts URLs, resolving relative URLs
-        to absolute URLs. Determines if each link is an onion address and
-        whether it's in scope (same domain as base URL).
-        
-        Note: This method identifies .onion addresses but does not validate
-        the address format. Validation for Onion v3 format (56-character
-        addresses) occurs downstream via is_valid_onion_url().
+        Args:
+            href: Raw href value
+            base_url: Base to resolve against; defaults to the page's link base
+
+        Returns:
+            Absolute http(s) URL, or None for schemes that are never crawled
+        """
+        href = (href or "").strip()
+        if not href or href.startswith("#"):
+            return None
+        lowered = href.lower()
+        if lowered.startswith(SKIPPED_SCHEMES):
+            return None
+        try:
+            absolute = urljoin(base_url or self.link_base_url, href)
+            if urlsplit(absolute).scheme not in ("http", "https"):
+                return None
+            return absolute
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _is_same_site(url: str, base_url: str) -> bool:
+        try:
+            return urlsplit(url).netloc.lower() == urlsplit(base_url).netloc.lower()
+        except ValueError:
+            return False
+
+    def get_links(self) -> List[Dict[str, Any]]:
+        """
+        Extract all crawlable links from the HTML.
 
         Returns:
             List of dictionaries with keys:
-                - url: The link URL (absolute)
-                - is_onion: Whether the URL is an onion address
-                - in_scope: Whether the URL is on the same domain
+                - url: Absolute link URL
+                - is_onion: Whether the link points to an onion address
+                - in_scope: Whether the link is on the same host as the page
+                - anchor: Link text
         """
-        parsed_url = urlparse(self.base_url)
-        _urls = []
-        for link in self.soup.find_all("a"):
-            href = link.get("href")
+        links: List[Dict[str, Any]] = []
+        seen = set()
+        if self.tree is None:
+            return links
+
+        anchors = []
+        for tag in ("a", "area"):
+            try:
+                anchors.extend(self.tree.iter(tag))
+            except Exception as exc:  # pragma: no cover - defensive
+                logger.debug(f"Error iterating <{tag}> tags: {str(exc)}")
+        for element in anchors:
+            href = element.get("href")
             if not href:
                 continue
-            parsed_href = urlparse(href)
-            in_scope = False
-            # Check if URL is an onion address (v3 format validation happens downstream)
-            is_onion = True if ".onion" in parsed_href.netloc else False
+            absolute = self.resolve(href)
+            if absolute is None or absolute in seen:
+                continue
+            seen.add(absolute)
+            links.append(self._describe_link(absolute, self._element_text(element)))
 
-            if parsed_href.netloc != "":
-                href = urlunparse((parsed_href.scheme, parsed_href.netloc, parsed_href.path, "", parsed_href.query, ""))
-            if parsed_href.netloc != "":
-                if parsed_href.netloc == parsed_url.netloc:
-                    in_scope = True
-                    href = urlunparse(
-                        (parsed_url.scheme, parsed_url.netloc, parsed_href.path, "", parsed_href.query, "")
-                    )
-            if href.startswith("/") or href.startswith("?"):
-                in_scope = True
-                href = urlunparse((parsed_url.scheme, parsed_url.netloc, parsed_href.path, "", parsed_href.query, ""))
-            if href.startswith("#"):
-                in_scope = True
-                href = urlunparse((parsed_url.scheme, parsed_url.netloc, parsed_href.path, "", parsed_href.query, ""))
-            _urls.append({"url": href, "is_onion": is_onion, "in_scope": in_scope})
-        return _urls
+        for content in self.get_meta_refresh_targets():
+            if content not in seen:
+                seen.add(content)
+                links.append(self._describe_link(content, "[meta refresh]"))
+
+        return links
+
+    def _describe_link(self, url: str, anchor: str) -> Dict[str, Any]:
+        try:
+            host = (urlsplit(url).hostname or "").lower()
+        except ValueError:
+            host = ""
+        return {
+            "url": url,
+            "is_onion": host.endswith(".onion"),
+            "in_scope": self._is_same_site(url, self.base_url),
+            "anchor": anchor,
+        }
+
+    @staticmethod
+    def _element_text(element: Any) -> str:
+        try:
+            return " ".join(element.text_content().split())[:MAX_ANCHOR_TEXT]
+        except Exception:  # pragma: no cover - defensive
+            return ""
+
+    def get_meta_refresh_targets(self) -> List[str]:
+        """
+        Extract targets of <meta http-equiv="refresh"> redirects.
+
+        Returns:
+            List of absolute URLs
+        """
+        targets: List[str] = []
+        if self.tree is None:
+            return targets
+        try:
+            contents = self.tree.xpath(
+                "//meta[contains(translate(@http-equiv, 'REFRESH', 'refresh'), 'refresh')]/@content"
+            )
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.debug(f"Error reading meta refresh tags: {str(exc)}")
+            return targets
+        for content in contents:
+            match = META_REFRESH_URL_RE.search(content or "")
+            if match:
+                resolved = self.resolve(match.group(1))
+                if resolved:
+                    targets.append(resolved)
+        return targets
+
+    def _iter_text(self, element: Any):
+        tag = element.tag if isinstance(element.tag, str) else ""
+        if tag in TEXT_SKIP_TAGS:
+            return
+        block = tag in BLOCK_TAGS
+        if block:
+            yield " "
+        if element.text:
+            yield element.text
+        for child in element:
+            yield from self._iter_text(child)
+            if child.tail:
+                yield child.tail
+        if block:
+            yield " "
 
     def get_body(self) -> Optional[str]:
         """
-        Extract body text from HTML.
+        Extract visible body text from the HTML.
+
+        Scripts, styles and other non-content elements are skipped. The result
+        is cached because several extractors scan the same text.
 
         Returns:
-            Body text with whitespace normalized, or None if extraction fails
+            Body text with whitespace normalized, or None if nothing is parsed
         """
+        if self._body is not None:
+            return self._body
+        if self.tree is None:
+            if self.raw_html.strip():
+                self._body = " ".join(self.raw_html.split())[:MAX_BODY_CHARS]
+                return self._body
+            return None
+        container = None
         try:
-            return self.soup.body.get_text(" ", strip=True)
-        except AttributeError as e:
-            logger.warning(f"No body tag found in HTML: {str(e)}")
-            return None
-        except Exception as e:
-            logger.error(f"Error extracting body text: {str(e)}")
-            return None
+            container = self.tree.find(".//body")
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.debug(f"Error locating body: {str(exc)}")
+        source = container if container is not None else self.tree
+        text = " ".join("".join(self._iter_text(source)).split())
+        self._body = text[:MAX_BODY_CHARS] if text else ""
+        return self._body
 
     def get_title(self) -> Optional[str]:
         """
-        Extract page title from HTML.
+        Extract the page title.
 
         Returns:
-            Page title text, or None if no title tag exists
+            Page title text, or None if the page has no title
         """
-        try:
-            return self.soup.title.get_text()
-        except AttributeError:
-            logger.debug("No title tag found in HTML")
+        if self.tree is None:
             return None
-        except Exception as e:
-            logger.error(f"Error extracting title: {str(e)}")
+        try:
+            title = self.tree.find(".//title")
+            return " ".join(title.text_content().split())[:MAX_TITLE_LENGTH] if title is not None else None
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.debug(f"Error extracting title: {str(exc)}")
             return None
 
     def get_img_links(self) -> List[str]:
         """
-        Extract all image URLs from the HTML.
-
-        Parses all img tags and extracts src attributes, resolving relative
-        URLs to absolute URLs.
+        Extract image URLs from the HTML, resolved to absolute URLs.
 
         Returns:
             List of image URLs (absolute)
         """
-        parsed_url = urlparse(self.base_url)
-        _imgs = []
-        for link in self.soup.find_all("img"):
-            src = link.get("src")
+        images: List[str] = []
+        if self.tree is None:
+            return images
+        try:
+            sources = self.tree.xpath("//img/@src")
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.debug(f"Error extracting images: {str(exc)}")
+            return images
+        for src in sources:
             if not src:
                 continue
-            parsed_src = urlparse(src)
+            absolute = self.resolve(src)
+            if absolute:
+                images.append(absolute)
+        return _unique(images)
 
-            if parsed_src.netloc != "":
-                src = urlunparse((parsed_src.scheme, parsed_src.netloc, parsed_src.path, "", parsed_src.query, ""))
-            if parsed_src.netloc != "":
-                if parsed_src.netloc == parsed_url.netloc:
-                    src = urlunparse((parsed_url.scheme, parsed_url.netloc, parsed_src.path, "", parsed_src.query, ""))
-            if src.startswith("/") or src.startswith("?"):
-                src = urlunparse((parsed_url.scheme, parsed_url.netloc, parsed_src.path, "", parsed_src.query, ""))
-            _imgs.append(src)
-        return _imgs
-
-    def get_emails(self) -> Optional[List[str]]:
+    def get_emails(self) -> List[str]:
         """
-        Extract email addresses from HTML.
-
-        Uses regex pattern matching to find email addresses in the HTML content.
+        Extract e-mail addresses from the page text and mailto links.
 
         Returns:
-            List of email addresses found, or None if extraction fails
+            List of e-mail addresses
         """
-        try:
-            match = re.findall(r"[\w\.-]+@[\w\.-]+", self.html)
-            return match
-        except Exception as e:
-            logger.error(f"Error extracting emails: {str(e)}")
-            return None
+        emails = EMAIL_RE.findall(self.get_body() or "")
+        if self.tree is not None:
+            try:
+                for href in self.tree.xpath("//a[starts-with(@href, 'mailto:')]/@href"):
+                    address = href.split("mailto:", 1)[1].split("?", 1)[0].strip()
+                    if EMAIL_RE.fullmatch(address):
+                        emails.append(address)
+            except Exception as exc:  # pragma: no cover - defensive
+                logger.debug(f"Error extracting mailto links: {str(exc)}")
+        return _unique([email.lower() for email in emails])
 
-    def get_pgps(self) -> Optional[List[str]]:
+    def get_pgps(self) -> List[str]:
         """
-        Extract PGP public keys from HTML.
-
-        Uses regex pattern matching to find PGP public key blocks in the HTML.
+        Extract PGP public key blocks from the HTML.
 
         Returns:
-            List of PGP public key blocks found, or None if extraction fails
+            List of complete ASCII-armored public key blocks
         """
-        try:
-            match = re.findall(
-                r"-----BEGIN PGP PUBLIC KEY BLOCK-----((?s).*)-----END PGP PUBLIC KEY BLOCK-----", self.html
-            )
-            return match
-        except Exception as e:
-            logger.error(f"Error extracting PGP keys: {str(e)}")
-            return None
+        return _unique(PGP_RE.findall(self.raw_html), limit=20)
 
-    def get_bitcoin_addrs(self) -> Optional[List[str]]:
+    def get_bitcoin_addrs(self) -> List[str]:
         """
-        Extract Bitcoin addresses from body text.
-
-        Uses regex pattern matching to find Bitcoin addresses in the page body.
-        Matches addresses starting with 1 or 3 (legacy format).
+        Extract Bitcoin addresses from body text (legacy and bech32).
 
         Returns:
-            List of Bitcoin addresses found, or None if extraction fails
+            List of Bitcoin addresses
         """
-        try:
-            body_text = self.get_body()
-            if body_text:
-                _find = re.findall("[13][a-km-zA-HJ-NP-Z1-9]{25,34}", body_text)
-                return _find
-            return None
-        except Exception as e:
-            logger.error(f"Error extracting Bitcoin addresses: {str(e)}")
-            return None
+        return _unique(BTC_RE.findall(self.get_body() or ""))
 
-    def get_eth_addrs(self) -> Optional[List[str]]:
+    def get_eth_addrs(self) -> List[str]:
         """
         Extract Ethereum addresses from body text.
 
-        Uses regex pattern matching to find Ethereum addresses in the page body.
-        Matches addresses starting with 0x followed by 40 hex characters.
-
         Returns:
-            List of Ethereum addresses found, or None if extraction fails
+            List of Ethereum addresses
         """
-        try:
-            body_text = self.get_body()
-            if body_text:
-                _find = re.findall("0x[a-fA-F0-9]{40}", body_text)
-                return _find
-            return None
-        except Exception as e:
-            logger.error(f"Error extracting Ethereum addresses: {str(e)}")
-            return None
+        return _unique(ETH_RE.findall(self.get_body() or ""))
 
-    def get_monero_addrs(self) -> Optional[List[str]]:
+    def get_monero_addrs(self) -> List[str]:
         """
         Extract Monero addresses from body text.
 
-        Uses regex pattern matching to find Monero addresses in the page body.
-        Matches addresses starting with 4 followed by specific character patterns.
+        Returns:
+            List of Monero addresses
+        """
+        return _unique(XMR_RE.findall(self.get_body() or ""))
+
+    def get_onion_hosts(self) -> List[str]:
+        """
+        Extract onion hosts mentioned anywhere on the page, in links or text.
 
         Returns:
-            List of Monero addresses found, or None if extraction fails
+            List of lowercase onion hosts in order of first appearance
         """
-        try:
-            body_text = self.get_body()
-            if body_text:
-                _find = re.findall("4[0-9AB][1-9A-HJ-NP-Za-km-z]{93}", body_text)
-                return _find
-            return None
-        except Exception as e:
-            logger.error(f"Error extracting Monero addresses: {str(e)}")
-            return None
+        return extract_onion_hosts(f"{self.get_body() or ''} {self.raw_html}")
+
+    def get_addresses(self) -> Dict[str, List[str]]:
+        """
+        Extract all supported cryptocurrency addresses.
+
+        Returns:
+            Dictionary with ``btc``, ``eth`` and ``monero`` lists
+        """
+        return {
+            "btc": self.get_bitcoin_addrs(),
+            "eth": self.get_eth_addrs(),
+            "monero": self.get_monero_addrs(),
+        }
