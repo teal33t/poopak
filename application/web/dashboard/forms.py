@@ -30,6 +30,12 @@ SCREENSHOT_CHOICES = [
     ("all_live", "Every live page"),
     ("off", "Off"),
 ]
+JS_RENDER_CHOICES = [
+    ("", "Preset default (auto)"),
+    ("auto", "Auto — only JS-dependent pages"),
+    ("always", "Always — render every HTML page"),
+    ("off", "Off — static HTML only"),
+]
 
 
 class RangeStats(FlaskForm):
@@ -110,6 +116,9 @@ def _policy_from_form(form) -> CrawlPolicy:
     screenshot = getattr(form, "screenshot_policy", None)
     if screenshot is not None and screenshot.data:
         overrides["screenshot_policy"] = screenshot.data
+    js_render = getattr(form, "js_render", None)
+    if js_render is not None and js_render.data:
+        overrides["js_render"] = js_render.data
     for name in ("include_regex", "exclude_regex"):
         field = getattr(form, name, None)
         value = (field.data or "").strip() if field is not None else ""
@@ -167,6 +176,7 @@ class SeedStudioForm(FlaskForm):
     include_regex = StringField("Include URL regex", validators=[Optional(), Length(max=300)], render_kw={"placeholder": "e.g. ^http://[a-z2-7]+\\.onion/(news|forum)/"})
     exclude_regex = StringField("Exclude URL regex", validators=[Optional(), Length(max=300)], render_kw={"placeholder": "e.g. /logout$"})
     screenshot_policy = SelectField("Screenshots", choices=SCREENSHOT_CHOICES, default="")
+    js_render = SelectField("JavaScript rendering", choices=JS_RENDER_CHOICES, default="")
     inherit_labels = BooleanField("Inherit batch tags on discovered documents", default=True)
 
     preview = SubmitField("Preview classification")

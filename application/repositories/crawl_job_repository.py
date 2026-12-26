@@ -211,6 +211,63 @@ class CrawlJobRepository(BaseRepository):
         cursor = self.collection.find(query).sort([("finished_at", DESCENDING), ("_id", DESCENDING)]).limit(limit)
         return list(cursor)
 
+    def dead_letters(
+        self,
+        batch_id: Any = None,
+        limit: int = 100,
+        skip: int = 0,
+    ) -> List[Dict[str, Any]]:
+        """Failed or skipped jobs flagged for the dead-letter inbox."""
+        query: Dict[str, Any] = {
+            "dead_letter": True,
+            "status": {"$in": [JOB_FAILED, JOB_SKIPPED]},
+        }
+        if batch_id is not None:
+            oid = to_object_id(batch_id)
+            if oid is None:
+                return []
+            query["batch_id"] = oid
+        cursor = (
+            self.collection.find(query)
+            .sort([("finished_at", DESCENDING), ("_id", DESCENDING)])
+            .skip(skip)
+            .limit(limit)
+        )
+        return list(cursor)
+
+    def count_dead_letters(self, batch_id: Any = None) -> int:
+        """Count dead-letter jobs, optionally for one batch."""
+        query: Dict[str, Any] = {
+            "dead_letter": True,
+            "status": {"$in": [JOB_FAILED, JOB_SKIPPED]},
+        }
+        if batch_id is not None:
+            oid = to_object_id(batch_id)
+            if oid is None:
+                return 0
+            query["batch_id"] = oid
+        return self.collection.count_documents(query)
+
+    def dead_letter_batches(self, limit: int = 25) -> List[Dict[str, Any]]:
+        """Batches ranked by number of dead-letter jobs."""
+        rows = self.collection.aggregate(
+            [
+                {"$match": {"dead_letter": True, "status": {"$in": [JOB_FAILED, JOB_SKIPPED]}}},
+                {
+                    "$group": {
+                        "_id": "$batch_id",
+                        "count": {"$sum": 1},
+                        "failed": {"$sum": {"$cond": [{"$eq": ["$status", JOB_FAILED]}, 1, 0]}},
+                        "skipped": {"$sum": {"$cond": [{"$eq": ["$status", JOB_SKIPPED]}, 1, 0]}},
+                        "last_finished": {"$max": "$finished_at"},
+                    }
+                },
+                {"$sort": {"count": DESCENDING, "last_finished": DESCENDING}},
+                {"$limit": limit},
+            ]
+        )
+        return list(rows)
+
     def update_many(
         self,
         batch_id: Any,
@@ -229,7 +286,14 @@ class CrawlJobRepository(BaseRepository):
         return self.update_many(
             batch_id,
             {"onion_host": host, "status": JOB_QUEUED},
-            {"$set": {"status": JOB_SKIPPED, "reason": reason, "finished_at": datetime.utcnow()}},
+            {
+                "$set": {
+                    "status": JOB_SKIPPED,
+                    "reason": reason,
+                    "finished_at": datetime.utcnow(),
+                    "dead_letter": True,
+                }
+            },
         )
 
     def requeue(self, batch_id: Any, statuses: Tuple[str, ...] = (JOB_FAILED, JOB_SKIPPED, JOB_CANCELLED)) -> int:
@@ -248,6 +312,7 @@ class CrawlJobRepository(BaseRepository):
                     "finished_at": None,
                     "started_at": None,
                     "attempts": 0,
+                    "dead_letter": False,
                 }
             },
         )

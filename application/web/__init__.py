@@ -8,7 +8,7 @@ for infrastructure components, repositories, and services.
 import logging
 
 import flask_login
-from flask import Flask, redirect, send_from_directory, url_for
+from flask import Flask, abort, redirect, request, send_from_directory, url_for
 from flask_wtf.csrf import CSRFProtect
 
 from application.config import Settings, settings
@@ -19,6 +19,7 @@ from application.infrastructure.queue import QueueFactory, WorkerType
 from application.repositories.document_repository import DocumentRepository
 from application.repositories.user_repository import UserRepository
 from application.services.api_token_service import ApiTokenService
+from application.mcp.context import McpContext
 from application.services.authentication_service import AuthenticationService
 from application.services.crawler_service import CrawlerService
 from application.services.detection_service import DetectionService
@@ -146,6 +147,7 @@ def create_app(config: Settings = None) -> Flask:
     app.saved_search_service = saved_search_service
     app.share_service = share_service
     app.api_token_service = api_token_service
+    app.mcp_context = McpContext(config, database, queue_factory)
     app.search_service = search_service
     app.report_service = report_service
     app.elasticsearch_service = elasticsearch_service
@@ -227,6 +229,11 @@ def create_app(config: Settings = None) -> Flask:
     csrf.exempt(api_bp)
     app.register_blueprint(api_bp, url_prefix="/api/v1")
 
+    from .mcp import mcpbp
+
+    csrf.exempt(mcpbp)
+    app.register_blueprint(mcpbp)
+
     # Custom routes
     @app.route("/screenshots/<path:filename>")
     @flask_login.login_required
@@ -242,6 +249,29 @@ def create_app(config: Settings = None) -> Flask:
         """
         _filename = f"{filename}.png"
         return send_from_directory(config.SCREENSHOT_UPLOAD_DIR, _filename)
+
+    @app.route("/archives/<path:filename>")
+    @flask_login.login_required
+    def archives_path(filename):
+        """
+        Serve document archive files behind the admin login.
+
+        HTML snapshots are untrusted page content: they are always downloaded
+        as attachments so they can never execute scripts on this origin. PDFs
+        are inline by default with a sandbox CSP; PNG previews are inline.
+        """
+        name = filename.rsplit("/", 1)[-1]
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        if ext not in ("html", "png", "pdf"):
+            abort(404)
+        attachment = ext == "html" or request.args.get("download") == "1"
+        response = send_from_directory(config.ARCHIVE_UPLOAD_DIR, name, as_attachment=attachment)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        if ext == "html":
+            response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+        elif ext == "pdf":
+            response.headers["Content-Security-Policy"] = "sandbox"
+        return response
 
     @app.route("/health")
     def health_check():

@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from application.config.constants import HTTP_OK, HTTP_SERVICE_UNAVAILABLE
 from application.repositories.document_repository import DocumentRepository
+from application.services.search_filters import mongo_filter
 from application.utils.exceptions import DatabaseConnectionError
 
 logger = logging.getLogger(__name__)
@@ -85,19 +86,7 @@ class SearchService:
 
     def _mongo_filter(self, filters: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         """Translate search filters into a MongoDB query fragment."""
-        filters = filters or {}
-        clauses: Dict[str, Any] = {}
-        if filters.get("status") == "alive":
-            clauses["status"] = HTTP_OK
-        if filters.get("label"):
-            clauses["labels"] = filters["label"]
-        if filters.get("batch"):
-            clauses["seed_batch_id"] = filters["batch"]
-        if filters.get("depth_max") is not None:
-            clauses["depth"] = {"$lte": int(filters["depth_max"]), "$gte": 0}
-        if filters.get("since_days"):
-            clauses["seen_time"] = {"$gte": datetime.utcnow() - timedelta(days=int(filters["since_days"]))}
-        return clauses or None
+        return mongo_filter(filters)
 
     def search_documents(
         self,

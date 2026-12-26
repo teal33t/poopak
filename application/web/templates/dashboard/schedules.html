@@ -112,10 +112,11 @@
             {{ form.screenshot_policy(class="input", id="screenshot_policy") }}
           </div>
           <div class="field">
-            <span class="field__label">Tags</span>
-            <label class="checkbox">{{ form.inherit_labels() }}<span>Inherit batch tags</span></label>
+            <label for="js_render">JavaScript rendering</label>
+            {{ form.js_render(class="input", id="js_render") }}
           </div>
         </div>
+        <label class="checkbox">{{ form.inherit_labels() }}<span>Inherit batch tags</span></label>
         <details class="details-card">
           <summary>Advanced overrides <span class="mono-label">empty = preset value</span>{{ ui.icon('chevron-right') }}</summary>
           <div class="details-card__body form-stack">

@@ -234,6 +234,7 @@
     <div class="definition-item"><dt>Redirects</dt><dd>max {{ pol.max_redirect_hops }} hops · cross-onion {{ 'followed' if pol.follow_cross_onion else 'blocked' }}</dd></div>
     <div class="definition-item"><dt>Links per page</dt><dd>{{ pol.max_links_per_page }}</dd></div>
     <div class="definition-item"><dt>Screenshots</dt><dd>{{ pol.screenshot_policy }}</dd></div>
+    <div class="definition-item"><dt>JS rendering</dt><dd>{{ pol.js_render|default('auto') }}</dd></div>
     <div class="definition-item"><dt>Recrawl after</dt><dd>{{ pol.recrawl_after_days }} days</dd></div>
     {% if pol.include_regex %}<div class="definition-item definition-item--wide"><dt>Include regex</dt><dd><code class="mono-url">{{ pol.include_regex }}</code></dd></div>{% endif %}
     {% if pol.exclude_regex %}<div class="definition-item definition-item--wide"><dt>Exclude regex</dt><dd><code class="mono-url">{{ pol.exclude_regex }}</code></dd></div>{% endif %}

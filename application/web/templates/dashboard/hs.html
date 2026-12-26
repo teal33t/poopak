@@ -42,6 +42,10 @@
     <div class="actions-row">
       <a class="btn btn--primary btn--sm" href="{{ url_for('dashboard.detect_subjects', document_id=doc_id) }}">{{ ui.icon('radar') }} Detect subjects</a>
       <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.detect_exif_data', document_id=doc_id) }}">{{ ui.icon('cpu') }} Extract EXIF metadata</a>
+      <form method="POST" action="{{ url_for('dashboard.archive_document', document_id=doc_id) }}" style="display: inline;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn--ghost btn--sm" type="submit">{{ ui.icon('file') }} Capture full archive</button>
+      </form>
     </div>
   </section>
 
@@ -91,6 +95,53 @@
     </dl>
   </section>
 </div>
+
+{% set arch = item.archive|default({}, true) %}
+{% if item.archive_status or arch %}
+<section class="panel" style="margin-bottom: 16px;">
+  <div class="panel__head">
+    <div>
+      <span class="eyebrow">Archive</span>
+      <h3>Rendered snapshot</h3>
+      <p>DOM (.html), full-page screenshot (.png) and PDF captured with headless Chromium through Tor.{% if arch.engine == 'splash' %} This archive used the Splash fallback, so no PDF was produced.{% endif %}</p>
+    </div>
+    {% if item.archive_status == 'done' %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>archived</span>
+    {% elif item.archive_status == 'failed' %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>failed</span>
+    {% elif item.archive_status == 'running' %}<span class="status-pill status-pill--info"><span class="status-dot"></span>rendering…</span>
+    {% elif item.archive_status == 'queued' %}<span class="status-pill status-pill--info"><span class="status-dot"></span>queued</span>
+    {% else %}<span class="mono-label">not captured</span>{% endif %}
+  </div>
+  {% if item.archive_error %}
+  <div class="callout callout--warn" style="margin-bottom: 12px;">{{ ui.icon('alert') }}<p>{{ item.archive_error }}</p></div>
+  {% endif %}
+  {% if arch and item.archive_status == 'done' %}
+  <dl class="definition-grid" style="margin-bottom: 12px;">
+    <div class="definition-item"><dt>Engine</dt><dd>{{ arch.engine }}</dd></div>
+    <div class="definition-item"><dt>Captured</dt><dd>{{ arch.captured_at|datetimeformat if arch.captured_at else '—' }}</dd></div>
+    <div class="definition-item"><dt>Rendered URL</dt><dd class="mono-url">{{ arch.final_url or arch.url }}</dd></div>
+    <div class="definition-item"><dt>Files</dt><dd>
+      {% if arch.dom_file %}DOM {{ arch.dom_bytes }} B · {% endif %}
+      {% if arch.screenshot_file %}PNG {{ arch.screenshot_bytes }} B · {% endif %}
+      {% if arch.pdf_file %}PDF {{ arch.pdf_bytes }} B{% elif arch.engine == 'splash' %}<span class="muted">no PDF (Splash fallback)</span>{% endif %}
+    </dd></div>
+  </dl>
+  <div class="actions-row">
+    {% if arch.dom_file %}
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('archives_path', filename=arch.dom_file) }}">{{ ui.icon('download') }} Download DOM (.html)</a>
+    {% endif %}
+    {% if arch.screenshot_file %}
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('archives_path', filename=arch.screenshot_file) }}" target="_blank" rel="noopener">{{ ui.icon('eye') }} Full-page screenshot</a>
+    {% endif %}
+    {% if arch.pdf_file %}
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('archives_path', filename=arch.pdf_file) }}" target="_blank" rel="noopener">{{ ui.icon('file') }} Open PDF</a>
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('archives_path', filename=arch.pdf_file, download=1) }}">{{ ui.icon('download') }} Download PDF</a>
+    {% endif %}
+  </div>
+  {% elif item.archive_status in ['queued', 'running'] %}
+  <p class="muted" style="font-size: 13px;">Archive capture is {{ item.archive_status }} on the crawler worker. Reload after a moment to see the rendered snapshot.</p>
+  {% endif %}
+</section>
+{% endif %}
 
 {% set prov = provenance|default({}, true) %}
 {% set prov_batch = prov.batch %}
@@ -162,6 +213,10 @@
     <div class="definition-item">
       <dt>Crawl status</dt>
       <dd>{{ item.crawl_status|default('—') }}{% if item.fetch_ms %} · {{ item.fetch_ms }} ms{% endif %}</dd>
+    </div>
+    <div class="definition-item">
+      <dt>Render engine</dt>
+      <dd>{{ item.render_engine|default('static HTML') }}</dd>
     </div>
     {% if item.final_url and item.final_url != item.url %}
     <div class="definition-item definition-item--wide">

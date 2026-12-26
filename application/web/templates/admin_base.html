@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#05080f">
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" type="image/png" sizes="64x64" href="{{ url_for('static', filename='images/favicon-2026.png') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261226c') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261226e') }}">
   <script>try{var t=localStorage.getItem('poopak-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}</script>
 </head>
 <body class="admin-body">
@@ -32,6 +32,7 @@
     <nav class="side-nav" aria-label="Operations">
       <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.dashboard' }}" href="{{ url_for('dashboard.dashboard') }}">{{ ui.icon('activity') }} Dashboard</a>
       <a class="side-nav__link {{ 'is-active' if request.endpoint in ['dashboard.jobs', 'dashboard.job_detail'] }}" href="{{ url_for('dashboard.jobs') }}">{{ ui.icon('terminal') }} Crawl jobs</a>
+      <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.dead_letter' }}" href="{{ url_for('dashboard.dead_letter') }}">{{ ui.icon('inbox') }} Dead letter</a>
       <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.seeds' }}" href="{{ url_for('dashboard.seeds') }}">{{ ui.icon('upload') }} Seed Studio</a>
       <a class="side-nav__link {{ 'is-active' if request.endpoint in ['dashboard.schedules', 'dashboard.schedule_detail'] }}" href="{{ url_for('dashboard.schedules') }}">{{ ui.icon('clock') }} Schedules</a>
       <a class="side-nav__link {{ 'is-active' if request.endpoint in ['dashboard.watchlists', 'dashboard.watchlist_detail'] }}" href="{{ url_for('dashboard.watchlists') }}">{{ ui.icon('eye') }} Watchlists</a>
@@ -42,6 +43,7 @@
     <nav class="side-nav" aria-label="Data">
       <a class="side-nav__link {{ 'is-active' if request.endpoint in ['dashboard.hs_directory', 'dashboard.hs_view'] }}" href="{{ url_for('dashboard.hs_directory') }}">{{ ui.icon('database') }} Hidden services</a>
       <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.statistics' }}" href="{{ url_for('dashboard.statistics') }}">{{ ui.icon('chart') }} Statistics</a>
+      <a class="side-nav__link {{ 'is-active' if request.endpoint == 'search.saved_searches' }}" href="{{ url_for('search.saved_searches') }}">{{ ui.icon('filter') }} Saved searches</a>
     </nav>
 
     <div class="sidebar__section-label">System</div>
@@ -81,6 +83,7 @@
           <button class="search-box__submit" type="submit" aria-label="Search">{{ ui.icon('search') }}</button>
         </form>
         {% endif %}
+        <button type="button" class="icon-btn" data-palette-open aria-label="Open command palette" title="Quick jump (Ctrl+K)">{{ ui.icon('search') }}</button>
         <a class="icon-btn" href="{{ url_for('search.index') }}" title="Open public site" aria-label="Open public site">{{ ui.icon('external') }}</a>
         <button type="button" class="icon-btn" data-theme-toggle aria-label="Toggle light or dark theme" title="Toggle theme">
           <span class="theme-icon--sun">{{ ui.icon('sun') }}</span>
@@ -101,7 +104,25 @@
   </div>
 </div>
 
+<script type="application/json" id="palette-data" data-icons-url="{{ url_for('static', filename='icons.svg') }}">[
+  {"label":"Dashboard","hint":"Admin overview","group":"Operations","icon":"activity","url":{{ url_for('dashboard.dashboard')|tojson }}},
+  {"label":"Crawl jobs","hint":"Batches and live watcher","group":"Operations","icon":"terminal","url":{{ url_for('dashboard.jobs')|tojson }}},
+  {"label":"Dead letter","hint":"Failed pages and skipped hosts","group":"Operations","icon":"inbox","url":{{ url_for('dashboard.dead_letter')|tojson }}},
+  {"label":"Seed Studio","hint":"Classify seeds and start a crawl","group":"Operations","icon":"upload","url":{{ url_for('dashboard.seeds')|tojson }}},
+  {"label":"Schedules","hint":"Recurring seed crawls","group":"Operations","icon":"clock","url":{{ url_for('dashboard.schedules')|tojson }}},
+  {"label":"Watchlists","hint":"Monitored onion changes","group":"Operations","icon":"eye","url":{{ url_for('dashboard.watchlists')|tojson }}},
+  {"label":"Scanner","hint":"Subject and EXIF scanner","group":"Operations","icon":"radar","url":{{ url_for('scanner.scanner_overview')|tojson }}},
+  {"label":"Hidden services","hint":"Indexed documents","group":"Data","icon":"database","url":{{ url_for('dashboard.hs_directory')|tojson }}},
+  {"label":"Statistics","hint":"Index and crawl stats","group":"Data","icon":"chart","url":{{ url_for('dashboard.statistics')|tojson }}},
+  {"label":"Saved searches","hint":"Your saved filters","group":"Data","icon":"filter","url":{{ url_for('search.saved_searches')|tojson }}},
+  {"label":"API tokens","hint":"Bearer tokens for API and MCP","group":"System","icon":"key","url":{{ url_for('dashboard.api_tokens')|tojson }}},
+  {"label":"Settings","hint":"Runtime, storage and Tor pool stats","group":"System","icon":"settings","url":{{ url_for('dashboard.settings')|tojson }}},
+  {"label":"Public site","hint":"Open the public search","group":"System","icon":"globe","url":{{ url_for('search.index')|tojson }}},
+  {"label":"Services","hint":"Public onion hosts directory","group":"Public","icon":"layers","url":{{ url_for('search.services')|tojson }}},
+  {"label":"Directory","hint":"Public document directory","group":"Public","icon":"list","url":{{ url_for('search.directory')|tojson }}}
+]</script>
 <script src="{{ url_for('static', filename='js/ui.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/palette.js') }}" defer></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

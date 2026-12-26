@@ -64,6 +64,8 @@ def _prefill_schedule_form(form: ScheduleForm, schedule: dict) -> None:
             field.data = policy.get(name)
     screenshot = policy.get("screenshot_policy")
     form.screenshot_policy.data = screenshot if screenshot in ("one_per_host", "all_live", "off") else ""
+    js_render = policy.get("js_render")
+    form.js_render.data = js_render if js_render in ("auto", "always", "off") else ""
     form.include_regex.data = policy.get("include_regex") or ""
     form.exclude_regex.data = policy.get("exclude_regex") or ""
     form.inherit_labels.data = bool(policy.get("inherit_labels", True))

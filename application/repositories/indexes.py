@@ -59,6 +59,12 @@ def ensure_crawl_indexes(database) -> None:
         ([("first_discovered.parent_document_id", ASCENDING)], "crawl_parent_discovery"),
         ([("content_hash", ASCENDING)], "crawl_content_hash"),
         ([("status", ASCENDING)], "crawl_status"),
+        ([("enrichment.emails", ASCENDING)], "crawl_enrichment_emails"),
+        ([("enrichment.wallets.btc", ASCENDING)], "crawl_enrichment_btc"),
+        ([("enrichment.wallets.eth", ASCENDING)], "crawl_enrichment_eth"),
+        ([("enrichment.wallets.monero", ASCENDING)], "crawl_enrichment_xmr"),
+        ([("enrichment.telegram", ASCENDING)], "crawl_enrichment_telegram"),
+        ([("enrichment.onion_mentions", ASCENDING)], "crawl_enrichment_onions"),
     ):
         if name not in names:
             _single(documents, keys, name)
@@ -70,6 +76,7 @@ def ensure_crawl_indexes(database) -> None:
         ([("batch_id", ASCENDING), ("onion_host", ASCENDING), ("status", ASCENDING)], "crawl_host_skip"),
         ([("batch_id", ASCENDING), ("status", ASCENDING), ("finished_at", DESCENDING)], "crawl_recent"),
         ([("batch_id", ASCENDING), ("status", ASCENDING)], "crawl_batch_status"),
+        ([("dead_letter", ASCENDING), ("finished_at", DESCENDING)], "crawl_dead_letter"),
     ):
         if name not in names:
             _single(jobs, keys, name)

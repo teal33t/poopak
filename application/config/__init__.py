@@ -47,11 +47,15 @@ class Settings:
     SEED_UPLOAD_DIR: str = os.getenv("SEED_UPLOAD_DIR", "/application/files/seeds/")
     SCREENSHOT_UPLOAD_DIR: str = os.getenv("SCREENSHOT_UPLOAD_DIR", "/application/files/screenshots/")
     EXIF_PATH: str = os.getenv("EXIF_PATH", "/application/files/exif/")
+    ARCHIVE_UPLOAD_DIR: str = os.getenv("ARCHIVE_UPLOAD_DIR", "/application/files/archives/")
 
     # External Services
     SPACY_SERVER_URL: str = os.getenv("SPACY_SERVER_URL", "http://spacy:8000/dep/")
     TOR_POOL_URL: str = os.getenv("TOR_POOL_URL", "torpool")
     TOR_POOL_PORT: int = int(os.getenv("TOR_POOL_PORT", "5566"))
+    TOR_CONTROL_HOST: str = os.getenv("TOR_CONTROL_HOST", "torpool")
+    TOR_CONTROL_PORT: int = int(os.getenv("TOR_CONTROL_PORT", "9051"))
+    TOR_CONTROL_PASSWORD: str = os.getenv("TOR_CONTROL_PASSWORD", "")
 
     # Pagination
     ITEMS_PER_PAGE: int = int(os.getenv("ITEMS_PER_PAGE", "20"))
@@ -80,6 +84,7 @@ class Settings:
     ALERT_EMAIL_TO: str = os.getenv("ALERT_EMAIL_TO", "")
     PUBLIC_BASE_URL: str = os.getenv("PUBLIC_BASE_URL", "")
     CRAWL_WORKER_ID: str = os.getenv("CRAWL_WORKER_ID", os.getenv("HOSTNAME", "crawler-worker"))
+    PLAYWRIGHT_ENABLED: bool = os.getenv("PLAYWRIGHT_ENABLED", "true").lower() == "true"
     SCHEDULER_TICK_SECONDS: int = int(os.getenv("SCHEDULER_TICK_SECONDS", "20"))
 
     # Elasticsearch Configuration
@@ -120,7 +125,7 @@ class Settings:
         Returns:
             Dictionary of upload directory paths
         """
-        return {"seeds": self.SEED_UPLOAD_DIR, "screenshots": self.SCREENSHOT_UPLOAD_DIR, "exif": self.EXIF_PATH}
+        return {"seeds": self.SEED_UPLOAD_DIR, "screenshots": self.SCREENSHOT_UPLOAD_DIR, "exif": self.EXIF_PATH, "archives": self.ARCHIVE_UPLOAD_DIR}
 
     def get_exif_save_path(self, filename: str, ext: str) -> str:
         """
