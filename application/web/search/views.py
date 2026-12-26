@@ -1,9 +1,10 @@
 import datetime
 import logging
 from typing import Union
+from urllib.parse import urlencode
 
 from flask import Response, flash, redirect, render_template, request, url_for
-from flask_login import login_required
+from flask_login import current_user, login_required
 
 from application.config import Settings
 from application.config.constants import (
@@ -13,10 +14,16 @@ from application.config.constants import (
     HTTP_SERVICE_UNAVAILABLE,
 )
 from application.services.crawler_service import CrawlerService
-from application.utils.exceptions import DatabaseConnectionError
+from application.utils.exceptions import DatabaseConnectionError, ValidationError
 from application.web.captchar import SessionCaptcha
 from application.web.decorators import inject_captcha, inject_crawler_service, inject_services
 from application.web.services.report_service import ReportService
+from application.services.search_filters import (
+    describe_filters,
+    filter_query_params,
+    filter_query_string,
+    filters_from_args,
+)
 from application.web.services.search_service import SearchService
 
 from ..paginate import create_pagination
@@ -68,35 +75,49 @@ def index(search_service: SearchService = None) -> Union[str, Response]:
 @searchbp.route("/search/<phrase>/", methods=["GET"])
 @searchbp.route("/search/<phrase>/<int:page_number>", methods=["GET"])
 @login_required
-@inject_services("search_service", "settings")
-def search(phrase: str, page_number: int = 1, search_service: SearchService = None, settings: Settings = None) -> str:
+@inject_services("search_service", "settings", "saved_search_service")
+def search(
+    phrase: str,
+    page_number: int = 1,
+    search_service: SearchService = None,
+    settings: Settings = None,
+    saved_search_service=None,
+) -> str:
     """
-    Search for documents containing the specified phrase.
+    Search for documents containing the specified phrase, with optional filters.
 
-    Args:
-        phrase: Search phrase
-        page_number: Page number for pagination
-        search_service: Injected SearchService instance
-        settings: Injected Settings instance
-
-    Returns:
-        Rendered search results template
+    Query parameters: status=alive, label=<tag>, batch=<seed batch id>,
+    since=<days>, depth=<max depth>.
     """
     search_form = SearchForm()
+    filters = filters_from_args(request.args)
+    query_params = filter_query_params(filters)
+    pagination_url_for = None
+    filter_options = {"labels": [], "batches": []}
+    saved_searches = []
+
+    def _saved_rows():
+        rows = []
+        if saved_search_service is None or not current_user.is_authenticated:
+            return rows
+        for item in saved_search_service.list_for_user(current_user.get_id()):
+            item = dict(item)
+            item["query_string"] = filter_query_string(item.get("filters") or {})
+            item["filter_summary"] = describe_filters(item.get("filters") or {})
+            rows.append(item)
+        return rows
 
     try:
-        # Determine search method for debugging
         search_method = "Elasticsearch" if (
-            search_service.elasticsearch_service is not None and 
-            search_service._elasticsearch_enabled
+            search_service.elasticsearch_service is not None and search_service._elasticsearch_enabled
         ) else "MongoDB"
-        
-        # Get documents and count using service
         documents, all_count = search_service.search_documents(
-            phrase, page_number, settings.ITEMS_PER_PAGE
+            phrase, page_number, settings.ITEMS_PER_PAGE, filters=filters
         )
         pagination = create_pagination(page_number, settings.ITEMS_PER_PAGE, all_count)
-
+        pagination_url_for = lambda page: url_for("search.search", phrase=phrase, page_number=page, **query_params)
+        filter_options = search_service.get_filter_options()
+        saved_searches = _saved_rows()
         return render_template(
             "result.html",
             results=documents,
@@ -105,17 +126,88 @@ def search(phrase: str, page_number: int = 1, search_service: SearchService = No
             search_form=search_form,
             all_count=all_count,
             search_method=search_method,
+            filters=filters,
+            query_params=query_params,
+            filter_options=filter_options,
+            saved_searches=saved_searches,
+            pagination_url_for=pagination_url_for,
+            current_url=_current_search_url(phrase, query_params),
         )
-
     except DatabaseConnectionError as e:
         logger.error(f"Database error during search for '{phrase}': {str(e)}")
         flash("Error performing search", "error")
-        return render_template("result.html", phrase=phrase, all_count=0, search_form=search_form)
-
+        return render_template(
+            "result.html", phrase=phrase, all_count=0, search_form=search_form, filters=filters,
+            query_params=query_params, filter_options=filter_options, saved_searches=_saved_rows(),
+            current_url=_current_search_url(phrase, query_params),
+        )
     except Exception as e:
         logger.error(f"Unexpected error during search for '{phrase}': {str(e)}")
         flash("An unexpected error occurred", "error")
-        return render_template("result.html", phrase=phrase, all_count=0, search_form=search_form)
+        return render_template(
+            "result.html", phrase=phrase, all_count=0, search_form=search_form, filters=filters,
+            query_params=query_params, filter_options=filter_options, saved_searches=_saved_rows(),
+            current_url=_current_search_url(phrase, query_params),
+        )
+
+
+def _current_search_url(phrase: str, query_params: dict) -> str:
+    """Absolute-path URL of the current search with its filters."""
+    base = url_for("search.search", phrase=phrase)
+    return f"{base}?{urlencode(query_params)}" if query_params else base
+
+
+@searchbp.route("/saved/")
+@login_required
+@inject_services("saved_search_service")
+def saved_searches(saved_search_service=None) -> str:
+    """List the signed-in user's saved searches."""
+    search_form = SearchForm()
+    rows = []
+    for item in saved_search_service.list_for_user(current_user.get_id()):
+        item = dict(item)
+        item["query_string"] = filter_query_string(item.get("filters") or {})
+        item["filter_summary"] = describe_filters(item.get("filters") or {})
+        rows.append(item)
+    return render_template("saved_searches.html", saved=rows, search_form=search_form)
+
+
+def _safe_next_url(fallback: str) -> str:
+    next_url = request.form.get("next") or ""
+    if next_url.startswith("/") and not next_url.startswith("//"):
+        return next_url
+    return fallback
+
+
+@searchbp.route("/saved/save", methods=["POST"])
+@login_required
+@inject_services("saved_search_service")
+def saved_search_save(saved_search_service=None):
+    """Save the current phrase + filters under a name (updates same-name saves)."""
+    phrase = (request.form.get("phrase") or "").strip()
+    name = (request.form.get("name") or "").strip()
+    filters = filters_from_args(request.form)
+    current = url_for("search.search", phrase=phrase) if phrase else url_for("search.index")
+    query = filter_query_string(filters)
+    if phrase and query:
+        current = f"{current}?{query}"
+    try:
+        saved_search_service.save(current_user.get_id(), name, phrase, filters)
+    except ValidationError as exc:
+        flash(str(exc), "danger")
+    else:
+        flash(f"Saved search “{name[:120]}”.", "success")
+    return redirect(_safe_next_url(current))
+
+
+@searchbp.route("/saved/<saved_id>/delete", methods=["POST"])
+@login_required
+@inject_services("saved_search_service")
+def saved_search_delete(saved_id: str, saved_search_service=None):
+    """Delete one of the user's saved searches."""
+    ok = saved_search_service.delete(current_user.get_id(), saved_id)
+    flash("Saved search deleted." if ok else "Saved search not found.", "success" if ok else "warning")
+    return redirect(_safe_next_url(url_for("search.saved_searches")))
 
 
 @searchbp.route("/report/<string:document_id>", methods=["GET", "POST"])

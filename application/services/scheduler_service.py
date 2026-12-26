@@ -36,6 +36,125 @@ def next_run_time(now: datetime, interval_minutes: int) -> datetime:
     return now + timedelta(minutes=max(1, int(interval_minutes or 1)))
 
 
+_CRON_BOUNDS = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)]
+
+
+def _cron_field(text: str, low: int, high: int) -> Optional[set]:
+    """Expand one cron field (``*``, lists, ranges, steps) into values, or None."""
+    values = set()
+    for part in text.split(","):
+        if not part:
+            return None
+        pieces = part.split("/")
+        if len(pieces) > 2:
+            return None
+        base = pieces[0]
+        step = 1
+        if len(pieces) == 2:
+            try:
+                step = int(pieces[1])
+            except ValueError:
+                return None
+            if step <= 0:
+                return None
+        if base == "*":
+            start, end = low, high
+        elif "-" in base:
+            a, b = base.split("-", 1)
+            try:
+                start, end = int(a), int(b)
+            except ValueError:
+                return None
+            if len(pieces) == 2:
+                return None  # range with step is not supported
+        else:
+            try:
+                start = int(base)
+            except ValueError:
+                return None
+            end = high if len(pieces) == 2 else start
+        if start < low or end > high or start > end:
+            return None
+        values.update(range(start, end + 1, step))
+    return values
+
+
+def parse_cron(expression: str) -> Optional[Dict[str, Any]]:
+    """
+    Parse a 5-field cron expression (minute hour day-of-month month weekday).
+
+    Weekday 0 = Sunday (7 is accepted as Sunday too). No names, no @macros.
+
+    Returns:
+        Dict with the five value sets and wildcard flags, or None when invalid
+    """
+    fields = (expression or "").split()
+    if len(fields) != 5:
+        return None
+    sets = []
+    for text, (low, high) in zip(fields, _CRON_BOUNDS):
+        values = _cron_field(text, low, high)
+        if values is None:
+            return None
+        sets.append(values)
+    minute, hour, dom, month, dow = sets
+    if 7 in dow:
+        dow.discard(7)
+        dow.add(0)
+    return {
+        "minute": minute,
+        "hour": hour,
+        "dom": dom,
+        "month": month,
+        "dow": dow,
+        "dom_star": fields[2] == "*",
+        "dow_star": fields[4] == "*",
+    }
+
+
+def cron_next_after(expression: str, now: datetime, limit_days: int = 730) -> Optional[datetime]:
+    """First minute strictly after ``now`` matching the cron expression."""
+    parsed = parse_cron(expression)
+    if parsed is None:
+        return None
+    day = now.replace(second=0, microsecond=0)
+    deadline = day + timedelta(days=limit_days)
+    while day <= deadline:
+        if day.month not in parsed["month"]:
+            day = (day.replace(day=1, hour=0, minute=0) + timedelta(days=32)).replace(day=1)
+            continue
+        cron_dow = (day.weekday() + 1) % 7  # Python Monday=0 -> cron Sunday=0
+        dom_match = day.day in parsed["dom"]
+        dow_match = cron_dow in parsed["dow"]
+        if parsed["dom_star"] and parsed["dow_star"]:
+            day_ok = True
+        elif parsed["dom_star"]:
+            day_ok = dow_match
+        elif parsed["dow_star"]:
+            day_ok = dom_match
+        else:
+            day_ok = dom_match or dow_match
+        if day_ok:
+            for hour in sorted(parsed["hour"]):
+                for minute in sorted(parsed["minute"]):
+                    candidate = day.replace(hour=hour, minute=minute)
+                    if candidate > now:
+                        return candidate
+        day = (day + timedelta(days=1)).replace(hour=0, minute=0)
+    return None
+
+
+def next_schedule_run(schedule: Dict[str, Any], now: datetime) -> datetime:
+    """Next run from the schedule's cron expression, else from its interval."""
+    expression = (schedule.get("cron_expression") or "").strip()
+    if expression:
+        computed = cron_next_after(expression, now)
+        if computed is not None:
+            return computed
+        logger.warning(f"Schedule {schedule.get('name')} has an invalid cron expression; falling back to interval")
+    return next_run_time(now, schedule.get("interval_minutes") or 1440)
+
+
 class SchedulerService:
     """Drives recurring seed schedules and watchlists plus stale-batch recovery."""
 
@@ -76,8 +195,7 @@ class SchedulerService:
                 summary["schedules_run" if ok else "schedules_skipped"] += 1
             except Exception as exc:
                 logger.exception(f"Schedule {schedule.get('name')} run failed: {exc}")
-                interval = max(1, int(schedule.get("interval_minutes") or 1440))
-                self.schedules.update(schedule["_id"], {"last_trigger": "timer", "last_run_at": now, "last_status": "failed", "next_run_at": next_run_time(now, interval)})
+                self.schedules.update(schedule["_id"], {"last_trigger": "timer", "last_run_at": now, "last_status": "failed", "next_run_at": next_schedule_run(schedule, now)})
                 summary["schedules_skipped"] += 1
         try:
             ran, skipped = self.watch_service.run_due(now)
@@ -100,8 +218,7 @@ class SchedulerService:
         """
         oid = schedule["_id"]
         now = datetime.utcnow()
-        interval = max(1, int(schedule.get("interval_minutes") or 1440))
-        next_at = next_run_time(now, interval)
+        next_at = next_schedule_run(schedule, now)
         active = self.batches.count({"schedule_id": oid, "status": {"$in": list(ACTIVE_BATCH_STATUSES)}})
         if active:
             self.schedules.update(

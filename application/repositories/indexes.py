@@ -124,6 +124,30 @@ def ensure_crawl_indexes(database) -> None:
     if "watch_state_key" not in names:
         _single(watch_state, [("watchlist_id", ASCENDING), ("url", ASCENDING)], "watch_state_key", unique=True)
 
+    api_tokens = database["api_tokens"]
+    names = _existing_names(api_tokens)
+    if "api_token_hash" not in names:
+        _single(api_tokens, [("token_hash", ASCENDING)], "api_token_hash", unique=True)
+    if "api_token_created" not in names:
+        _single(api_tokens, [("created_at", DESCENDING)], "api_token_created")
+
+    share_tokens = database["share_tokens"]
+    names = _existing_names(share_tokens)
+    if "share_token_hash" not in names:
+        _single(share_tokens, [("token_hash", ASCENDING)], "share_token_hash", unique=True)
+    if "share_batch" not in names:
+        _single(share_tokens, [("batch_id", ASCENDING), ("created_at", DESCENDING)], "share_batch")
+    if "share_expiry_ttl" not in names:
+        try:
+            share_tokens.create_index([("expires_at", ASCENDING)], name="share_expiry_ttl", expireAfterSeconds=0)
+        except Exception as exc:
+            logger.warning(f"Could not create share_expiry_ttl index: {exc}")
+
+    saved_searches = database["saved_searches"]
+    names = _existing_names(saved_searches)
+    if "saved_search_key" not in names:
+        _single(saved_searches, [("user_id", ASCENDING), ("name_key", ASCENDING)], "saved_search_key", unique=True)
+
     watch_events = database["watch_events"]
     names = _existing_names(watch_events)
     for keys, name in (
@@ -132,6 +156,34 @@ def ensure_crawl_indexes(database) -> None:
     ):
         if name not in names:
             _single(watch_events, keys, name)
+
+
+def backfill_schedule_name_keys(database, limit: int = 2000) -> int:
+    """
+    Fill ``name_key`` on schedules created before duplicate-name checks existed.
+
+    Args:
+        database: MongoDB database instance
+        limit: Maximum number of schedules to touch
+
+    Returns:
+        Number of schedules updated
+    """
+    schedules = database["crawl_schedules"]
+    updated = 0
+    try:
+        cursor = schedules.find({"name_key": {"$exists": False}}, {"name": 1}).limit(limit)
+        for doc in cursor:
+            name_key = (doc.get("name") or "").strip().lower()
+            if not name_key:
+                continue
+            schedules.update_one({"_id": doc["_id"]}, {"$set": {"name_key": name_key}})
+            updated += 1
+    except Exception as exc:
+        logger.warning(f"Schedule name_key backfill stopped: {exc}")
+    if updated:
+        logger.info(f"Backfilled name_key on {updated} schedule(s)")
+    return updated
 
 
 def backfill_document_provenance(database, limit: int = 5000) -> int:

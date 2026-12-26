@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#05080f">
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" type="image/png" sizes="64x64" href="{{ url_for('static', filename='images/favicon-2026.png') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261226') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261226c') }}">
   <script>try{var t=localStorage.getItem('poopak-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}</script>
 </head>
 <body class="admin-body">
@@ -46,6 +46,7 @@
 
     <div class="sidebar__section-label">System</div>
     <nav class="side-nav" aria-label="System">
+      <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.api_tokens' }}" href="{{ url_for('dashboard.api_tokens') }}">{{ ui.icon('key') }} API tokens</a>
       <a class="side-nav__link {{ 'is-active' if request.endpoint == 'dashboard.settings' }}" href="{{ url_for('dashboard.settings') }}">{{ ui.icon('settings') }} Settings</a>
       <a class="side-nav__link side-nav__link--public" href="{{ url_for('search.index') }}">{{ ui.icon('globe') }} Public site</a>
     </nav>

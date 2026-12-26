@@ -10,7 +10,9 @@ outcomes, refreshed by polling ``/status``.
 import json
 import logging
 import os
+import re
 import time
+from datetime import datetime
 import re
 from typing import Any, Dict, Optional
 
@@ -172,8 +174,8 @@ def export_batches(export_service=None) -> Response:
 
 @dashboardbp.route("/jobs/<batch_id>")
 @login_required
-@inject_services("job_service")
-def job_detail(batch_id: str, job_service: JobService = None) -> Any:
+@inject_services("job_service", "share_service")
+def job_detail(batch_id: str, job_service: JobService = None, share_service=None) -> Any:
     """Live watcher for one crawl batch."""
     job_service.reconcile_if_due()
     snapshot = job_service.snapshot(batch_id)
@@ -191,6 +193,8 @@ def job_detail(batch_id: str, job_service: JobService = None) -> Any:
         snap=snapshot,
         batch_id=batch_id,
         requeue_form=requeue_form,
+        shares=share_service.list_for_batch(batch_id) if share_service else [],
+        now_utc=datetime.utcnow(),
         search_form=SearchForm(request.form),
     )
 
@@ -229,6 +233,84 @@ def export_jobs(batch_id: str, export_service=None, job_service: JobService = No
         mimetype="text/csv",
         headers={"Content-Disposition": f"attachment; filename=poopak_jobs_{safe_id}.csv"},
     )
+
+
+@dashboardbp.route("/jobs/<batch_id>/report")
+@login_required
+@inject_services("export_service")
+def job_report(batch_id: str, export_service=None) -> Any:
+    """Printable batch report page."""
+    report = export_service.batch_report(batch_id)
+    if report is None:
+        abort(404)
+    return render_template("dashboard/batch_report.html", report=report, batch_id=batch_id, search_form=SearchForm(request.form))
+
+
+@dashboardbp.route("/jobs/<batch_id>/report.json")
+@login_required
+@inject_services("export_service")
+def job_report_json(batch_id: str, export_service=None) -> Response:
+    """Batch report as JSON."""
+    report = export_service.batch_report(batch_id)
+    if report is None:
+        return jsonify({"error": "not_found"}), 404
+    return jsonify(report)
+
+
+@dashboardbp.route("/jobs/<batch_id>/export/<fmt>")
+@login_required
+@inject_services("export_service")
+def export_structured(batch_id: str, fmt: str, export_service=None) -> Response:
+    """STIX 2.1 or MISP export of the onion services in a batch."""
+    if fmt == "stix":
+        payload = export_service.batch_stix(batch_id)
+        filename = f"poopak_batch_{batch_id}.stix.json"
+    elif fmt == "misp":
+        payload = export_service.batch_misp(batch_id)
+        filename = f"poopak_batch_{batch_id}.misp.json"
+    else:
+        abort(404)
+    if payload is None:
+        abort(404)
+    return Response(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        mimetype="application/json",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+@dashboardbp.route("/jobs/<batch_id>/share", methods=["POST"])
+@login_required
+@inject_services("share_service")
+def job_share_create(batch_id: str, share_service=None) -> Any:
+    """Create an expiring read-only share link for a batch report."""
+    try:
+        ttl_hours = int(request.form.get("ttl_hours") or 168)
+    except (TypeError, ValueError):
+        ttl_hours = 168
+    created = share_service.create(batch_id, ttl_hours=ttl_hours, created_by=current_user.get_id() or "admin")
+    if created is None:
+        flash("Batch not found.", "error")
+        return redirect(url_for("dashboard.jobs"))
+    settings = current_app.settings
+    base = (getattr(settings, "PUBLIC_BASE_URL", "") or "").rstrip("/") or request.url_root.rstrip("/")
+    link = f"{base}/share/{created['raw_token']}"
+    expires = created["expires_at"].strftime("%Y-%m-%d %H:%M UTC")
+    flash(f"Share link created (shown once, expires {expires}): {link}", "success")
+    return redirect(url_for("dashboard.job_detail", batch_id=batch_id))
+
+
+@dashboardbp.route("/shares/<share_id>/revoke", methods=["POST"])
+@login_required
+@inject_services("share_service")
+def share_revoke(share_id: str, share_service=None) -> Any:
+    """Revoke a share link."""
+    ok = share_service.revoke(share_id)
+    flash("Share link revoked." if ok else "Share link not found or already revoked.", "success" if ok else "warning")
+    batch_id = request.form.get("batch_id") or ""
+    if re.fullmatch(r"[0-9a-f]{24}", batch_id):
+        return redirect(url_for("dashboard.job_detail", batch_id=batch_id))
+    return redirect(url_for("dashboard.jobs"))
 
 
 @dashboardbp.route("/jobs/<batch_id>/<action>", methods=["POST"])

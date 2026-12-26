@@ -2227,3 +2227,22 @@ code, pre, .mono {
   .live-dot--on { animation: none; }
   .progress__bar { transition: none; }
 }
+
+/* Search filter bar */
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+@media (max-width: 1100px) {
+  .filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .filter-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Long inline code (URLs, tokens) inside panels must wrap rather than widen the page. */
+.panel code { overflow-wrap: anywhere; }
+.side-stack .panel code { white-space: normal; }
+

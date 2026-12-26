@@ -7,6 +7,7 @@ with ``schedule_id``; history stays in the batch list.
 """
 
 import logging
+import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -85,6 +86,21 @@ class ScheduleRepository(BaseRepository):
 
     def find_recent(self, limit: int = 100) -> List[Dict[str, Any]]:
         return self.find_all(limit=limit)
+
+    def find_by_name_key(self, name_key: str) -> Optional[Dict[str, Any]]:
+        """
+        Find a schedule by its case-insensitive name.
+
+        Matches ``name_key`` directly and also falls back to a case-insensitive
+        exact name match so rows created before ``name_key`` existed (or by
+        service callers that only set ``name``) are still found.
+        """
+        key = (name_key or "").strip().lower()
+        if not key:
+            return None
+        return self.collection.find_one(
+            {"$or": [{"name_key": key}, {"name": {"$regex": f"^{re.escape(key)}$", "$options": "i"}}]}
+        )
 
     def find_due(self, now: datetime) -> List[Dict[str, Any]]:
         """Enabled schedules whose next run time has passed."""

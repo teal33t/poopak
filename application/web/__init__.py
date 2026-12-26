@@ -18,6 +18,7 @@ from application.infrastructure.logging_config import configure_logging
 from application.infrastructure.queue import QueueFactory, WorkerType
 from application.repositories.document_repository import DocumentRepository
 from application.repositories.user_repository import UserRepository
+from application.services.api_token_service import ApiTokenService
 from application.services.authentication_service import AuthenticationService
 from application.services.crawler_service import CrawlerService
 from application.services.detection_service import DetectionService
@@ -25,6 +26,8 @@ from application.services.elasticsearch_service import ElasticsearchService
 from application.services.export_service import ExportService
 from application.services.job_service import JobService, prepare_crawl_engine
 from application.services.scheduler_service import SchedulerService
+from application.services.saved_search_service import SavedSearchService
+from application.services.share_service import ShareService
 from application.services.seed_service import SeedService
 from application.services.watch_service import WatchService
 from application.services.worker_service import WorkerService
@@ -118,6 +121,9 @@ def create_app(config: Settings = None) -> Flask:
     scheduler_service = SchedulerService(database, queue_factory, config)
     watch_service = WatchService(database, queue_factory, config)
     export_service = ExportService(database, config)
+    saved_search_service = SavedSearchService(database)
+    share_service = ShareService(database, config)
+    api_token_service = ApiTokenService(database)
     
     # Initialize web services
     search_service = SearchService(document_repository, elasticsearch_service)
@@ -137,6 +143,9 @@ def create_app(config: Settings = None) -> Flask:
     app.scheduler_service = scheduler_service
     app.watch_service = watch_service
     app.export_service = export_service
+    app.saved_search_service = saved_search_service
+    app.share_service = share_service
+    app.api_token_service = api_token_service
     app.search_service = search_service
     app.report_service = report_service
     app.elasticsearch_service = elasticsearch_service
@@ -208,6 +217,15 @@ def create_app(config: Settings = None) -> Flask:
     from .dashboard import dashboardbp
 
     app.register_blueprint(dashboardbp, url_prefix="/dashboard")
+
+    from .share import sharebp
+
+    app.register_blueprint(sharebp)
+
+    from .api import api_bp
+
+    csrf.exempt(api_bp)
+    app.register_blueprint(api_bp, url_prefix="/api/v1")
 
     # Custom routes
     @app.route("/screenshots/<path:filename>")
