@@ -1,113 +1,217 @@
-{% extends "base.html" %}
-{% block body %}
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Dashboard — Poopak Admin{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block page_subtitle %}Crawler telemetry &amp; index overview{% endblock %}
+{% block content %}
+{% set stats_items = status_count|default([]) %}
+{% set ns = namespace(total=0, alive=0) %}
+{% for s in stats_items %}
+  {% set c = s.count|default(0) %}
+  {% set ns.total = ns.total + c %}
+  {% if s.type == 200 %}{% set ns.alive = ns.alive + c %}{% endif %}
+{% endfor %}
+{% set live_rate = ((ns.alive / ns.total * 100)|round(1)) if ns.total else 0 %}
+{% set recent_live = last_200|default([]) %}
+{% set recent_all = last_all|default([]) %}
 
-<!--<script src="{{url_for('static', filename='js/d3.v3.min.js')}}"></script>-->
-<script src="{{url_for('static', filename='js/jquery-3.3.1.min.js')}}"></script>
-<script src="{{url_for('static', filename='js/jquery-ui.js')}}"></script>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/jquery-ui.css')}}" >
-
-    <script>
-        $(function() {
-            $( ".frmdtpick" ).datepicker();
-        });
-    </script>
-
-    <script>
-        $(function() {
-            $( ".todtpick" ).datepicker();
-        });
-    </script>
-
-<div>
-
-
-
+<div class="page-title-row">
+  <div>
+    <span class="eyebrow"><span class="eyebrow__dot"></span> Control room</span>
+    <h1>Crawler dashboard</h1>
+    <p>Live snapshot of crawled hidden services, response statuses and recent captures.</p>
+  </div>
+  <div class="page-title-row__actions">
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('search.directory') }}" target="_blank" rel="noopener">{{ ui.icon('external') }} Public directory</a>
+    <a class="btn btn--primary btn--sm" href="{{ url_for('dashboard.upload_seed') }}">{{ ui.icon('upload') }} Upload seed</a>
+  </div>
 </div>
 
-<div class="col-md-12">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-            {% for class, message in messages %}
-                <div class="alert alert-{{class}} text-center fixed-top">
-                    <i class="glyphicon glyphicon-check" ></i> &nbsp;
-                    {{ message }}
-                </div>
-                {% endfor %}
-        {% endif %}
-    {% endwith %}
-    <div class="col-md-3">
-        <h3>
-             <i class="glyphicon glyphicon-dashboard"></i>
-            &nbsp;Dashboard
-        </h3>
-    </div>
-{% include 'dashboard/nav.html' %}
-</div>
-
-<div class="col-md-12 dashboard" style="margin-top: 15px;">
-    <h5>
-        <i class="glyphicon glyphicon-list"></i>&nbsp;Last LIVE onion page added
-    </h5>
-    <br/>
+<div class="stat-grid" style="margin-bottom: 16px;">
+  <div class="stat-card">
     <div>
-        {% if last_200 %}
-        <table class="table">
-            <thead>
-                <tr>
-                    <td>
-                        URL
-                    </td>
-                    <td>
-                        Title
-                    </td>
-                    <td>
-                        Body
-                    </td>
-                    <td>
-                        Parent
-                    </td>
-                </tr>
-            </thead>
-            {% for item in last_200 %}
-                <tr>
-                    <td width="15%">
-                        <i class="glyphicon glyphicon-check text-success"></i>&nbsp;
-                        {{item.seen_time | datetimeformat}}</td>
-                    <td width="25%"><a href="http://{{item.url}}" target="_blank">{{item.url}}</a></td>
-                    <td width="25%">{{item.title}}</td>
-                    <td width="25%">
-                        {% if item.parent %}
-                            {{item.parent}}
-                        {% else %}
-                            <i class="glyphicon glyphicon-check"></i>
-                        {% endif %}
-
-                    </td>
-                </tr>
-            {% endfor %}
-        </table>
-        {% endif %}
+      <span class="stat-card__label">Tracked documents</span>
+      <strong class="stat-card__value">{{ ns.total }}</strong>
+      <span class="stat-card__sub">All status groups combined</span>
     </div>
-    <hr/>
-    <h4>
-        <i class="glyphicon glyphicon-list"></i>&nbsp;Last onion page added
-    </h4>
-    <br/>
+    <span class="stat-card__icon">{{ ui.icon('database') }}</span>
+  </div>
+  <div class="stat-card stat-card--ok">
     <div>
-        {% if last_all %}
-        <table class="table">
-            {% for item in last_all %}
-                <tr>
-                    <td>{{item.seen_time | datetimeformat}}</td>
-                    <td>{{item.url}}</td>
-                    <td>{{item.title}}</td>
-                </tr>
-            {% endfor %}
-        </table>
-        {% endif %}
+      <span class="stat-card__label">Alive pages</span>
+      <strong class="stat-card__value">{{ ns.alive }}</strong>
+      <span class="stat-card__sub">HTTP 200 responses</span>
     </div>
-
+    <span class="stat-card__icon">{{ ui.icon('check-circle') }}</span>
+  </div>
+  <div class="stat-card stat-card--violet">
+    <div>
+      <span class="stat-card__label">Live rate</span>
+      <strong class="stat-card__value">{{ live_rate }}%</strong>
+      <span class="stat-card__sub">Alive / tracked documents</span>
+    </div>
+    <span class="stat-card__icon">{{ ui.icon('activity') }}</span>
+  </div>
+  <div class="stat-card stat-card--warn">
+    <div>
+      <span class="stat-card__label">Recent window</span>
+      <strong class="stat-card__value">{{ recent_all|length }}</strong>
+      <span class="stat-card__sub">{{ recent_live|length }} live in latest set</span>
+    </div>
+    <span class="stat-card__icon">{{ ui.icon('layers') }}</span>
+  </div>
 </div>
 
+<div class="admin-grid admin-grid--sidebar" style="margin-bottom: 16px;">
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Status distribution</span>
+        <h3>Response breakdown</h3>
+      </div>
+      <span class="mono-label">{{ stats_items|length }} group{% if stats_items|length != 1 %}s{% endif %}</span>
+    </div>
+    {% if stats_items %}
+    <div class="dist-bar" role="img" aria-label="HTTP status distribution">
+      {% for s in stats_items %}
+        {% set c = s.count|default(0) %}
+        {% if c > 0 %}
+        {% if s.type == 200 %}{% set tone = 'ok' %}{% elif s.type == 503 %}{% set tone = 'warn' %}{% elif s.type and s.type >= 400 %}{% set tone = 'danger' %}{% else %}{% set tone = 'neutral' %}{% endif %}
+        <span class="dist-bar__seg dist-bar__seg--{{ tone }}" style="flex: {{ c }} 1 0%;" title="HTTP {{ s.type }} · {{ c }} documents"></span>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <div class="legend-list">
+      {% for s in stats_items %}
+        {% if s.type == 200 %}{% set tone = 'ok' %}{% elif s.type == 503 %}{% set tone = 'warn' %}{% elif s.type and s.type >= 400 %}{% set tone = 'danger' %}{% else %}{% set tone = 'neutral' %}{% endif %}
+        <span class="legend-item"><i class="dot dot--{{ tone }}"></i><code>{{ s.type }}</code> <strong>{{ s.count }}</strong></span>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted" style="font-size: 13px;">No response statistics yet. Crawled documents will populate this breakdown.</p>
+    {% endif %}
+  </section>
 
-{%endblock%}
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Time window</span>
+        <h3>Status by date range</h3>
+      </div>
+    </div>
+    {% if range_stats is defined and range_stats %}
+    <form class="range-form" method="post" action="{{ url_for('dashboard.dashboard') }}">
+      {{ range_stats.csrf_token() }}
+      <div class="field">
+        <label for="range-from">From</label>
+        {{ range_stats.from_dt(class="input", id="range-from") }}
+      </div>
+      <div class="field">
+        <label for="range-to">To</label>
+        {{ range_stats.to_dt(class="input", id="range-to") }}
+      </div>
+      <button type="submit" class="btn btn--primary">{{ ui.icon('filter') }} Apply</button>
+    </form>
+    {% endif %}
+    {% if time_series is defined and time_series %}
+    <div class="table-wrap" style="margin-top: 14px;">
+      <table class="data-table" style="min-width: 320px;">
+        <thead><tr><th>Status</th><th>Documents</th></tr></thead>
+        <tbody>
+          {% for row in time_series %}
+          <tr><td>{{ ui.status_pill(row.type) }}</td><td class="mono-sm cell-right">{{ row.count }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% elif time_series is defined %}
+    <p class="muted" style="margin-top: 14px; font-size: 12.5px;">No documents seen in that date range.</p>
+    {% else %}
+    <p class="muted" style="margin-top: 12px; font-size: 12.5px;">Pick a start and end date to count crawled statuses in that window.</p>
+    {% endif %}
+  </section>
+</div>
+
+<div class="stack">
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Latest captures</span>
+        <h3>Last live onion pages</h3>
+        <p>Most recent documents answering HTTP 200.</p>
+      </div>
+      <a class="link-subtle" href="{{ url_for('dashboard.hs_directory') }}">All hidden services {{ ui.icon('arrow-right') }}</a>
+    </div>
+    {% if recent_live %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Service</th><th>Status</th><th>Seen</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for item in recent_live %}
+          <tr>
+            <td>
+              <div class="doc-cell">
+                <a class="doc-cell__title" href="{{ url_for('dashboard.hs_view', document_id=item._id|string) }}">{{ item.title or 'Untitled hidden service' }}</a>
+                <a class="doc-cell__url" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.url }}</a>
+              </div>
+            </td>
+            <td>{{ ui.status_pill(item.status) }}</td>
+            <td class="mono-sm">{{ item.seen_time|datetimeformat if item.seen_time else '—' }}</td>
+            <td>
+              <div class="table-actions">
+                <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.hs_view', document_id=item._id|string) }}">{{ ui.icon('eye') }} Inspect</a>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state" style="padding: 34px 20px;">
+      <span class="empty-state__icon">{{ ui.icon('inbox') }}</span>
+      <h2>No live captures yet</h2>
+      <p>Queue an onion service or upload a seed list to populate the dashboard.</p>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Recent activity</span>
+        <h3>Last onion pages added</h3>
+        <p>Latest documents saved across all response statuses.</p>
+      </div>
+    </div>
+    {% if recent_all %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Service</th><th>Status</th><th>Seen</th><th>Parent</th></tr>
+        </thead>
+        <tbody>
+          {% for item in recent_all %}
+          <tr>
+            <td>
+              <div class="doc-cell">
+                <a class="doc-cell__title" href="{{ url_for('dashboard.hs_view', document_id=item._id|string) }}">{{ item.title or 'Untitled hidden service' }}</a>
+                <a class="doc-cell__url" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.url }}</a>
+              </div>
+            </td>
+            <td>{{ ui.status_pill(item.status) }}</td>
+            <td class="mono-sm">{{ item.seen_time|datetimeformat if item.seen_time else '—' }}</td>
+            <td class="mono-sm">{{ item.parent|default('—') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted" style="font-size: 13px;">No captures recorded yet.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

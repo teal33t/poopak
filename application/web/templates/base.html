@@ -1,53 +1,95 @@
+{% import "_ui.html" as ui %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
-    <meta charset="UTF-8">
-    <title>Poopak</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Poopak — Tor Intelligence Index{% endblock %}</title>
+  <meta name="description" content="{% block description %}Poopak crawls Tor onion services, extracts intelligence and makes hidden service pages searchable.{% endblock %}">
+  <meta name="theme-color" content="#05080f">
+  <link rel="icon" type="image/png" sizes="64x64" href="{{ url_for('static', filename='images/favicon-2026.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script>try{var t=localStorage.getItem('poopak-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}</script>
 </head>
-
-<link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap.css')}}" >
-<link rel="stylesheet" href="{{ url_for('static', filename='css/bootstrap-theme.css')}}" >
-<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css')}}" >
-
-<body>
-<nav class="navbar navbar-default" role="navigation">
-    <!-- Brand and toggle get grouped for better mobile display -->
-    <div class="navbar-header">
-        <button type="button" class="navbar-toggle" data-toggle="collapse" data-target="#bs-example-navbar-collapse-1">
-            <span class="sr-only">Toggle navigation</span>
-            <span class="icon-bar"></span>
-            <span class="icon-bar"></span>
-            <span class="icon-bar"></span>
-        </button>
-        <a class="navbar-brand" href="{{url_for('search.index')}}">Poopak</a>
-    </div>
-
-    <div class="collapse navbar-collapse" id="bs-example-navbar-collapse-1">
-        <ul class="nav navbar-nav">
-            <li><a href="{{url_for('search.add_onion')}}">Add Onion</a></li>
-            <li><a href="{{url_for('search.directory')}}">Directory</a></li>
-        </ul>
-        <div class="col-sm-3 col-md-3" style="margin-top: 10px;">
-              <form role="form" method="POST" action="{{url_for('search.index')}}" enctype="multipart/form-data">
-                <div class="input-group">
-                    {{ search_form.csrf_token() }}
-                    {{ search_form.phrase(class_="form-control")}}
-                    <div class="input-group-btn">
-                        {{search_form.submit(class_="btn btn-default")}}
-                    </div>
-                </div>
-              </form>
-        </div>
-        <ul class="nav navbar-nav navbar-right">
-            <li><a href="{{url_for('search.faq')}}">FAQ</a></li>
-        </ul>
-    </div><!-- /.navbar-collapse -->
-</nav>
-<div class="container" >
-
-     {% block body %}{% endblock %}
-
+<body class="site-body {% block body_class %}{% endblock %}">
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="ambient" aria-hidden="true">
+  <span class="ambient__glow ambient__glow--a"></span>
+  <span class="ambient__glow ambient__glow--b"></span>
+  <span class="ambient__glow ambient__glow--c"></span>
 </div>
 
+{% block header %}
+<header class="public-header">
+  <div class="container public-header__inner">
+    <a class="brand" href="{{ url_for('search.index') }}" aria-label="Poopak home">
+      <span class="brand__mark"><img src="{{ url_for('static', filename='images/poopak-mark.png') }}" alt=""></span>
+      <span class="brand__text"><strong>Poopak</strong><small>Tor Intelligence · 2026</small></span>
+    </a>
+
+    <nav class="public-nav" aria-label="Primary navigation">
+      <a class="public-nav__link {{ 'is-active' if request.endpoint in ['search.index', 'search.search'] }}" href="{{ url_for('search.index') }}">{{ ui.icon('activity') }} Overview</a>
+      <a class="public-nav__link {{ 'is-active' if request.endpoint in ['search.directory', 'search.directory_all'] }}" href="{{ url_for('search.directory') }}">{{ ui.icon('list') }} Directory</a>
+      <a class="public-nav__link {{ 'is-active' if request.endpoint == 'search.add_onion' }}" href="{{ url_for('search.add_onion') }}">{{ ui.icon('plus') }} Add onion</a>
+      <a class="public-nav__link {{ 'is-active' if request.endpoint == 'search.faq' }}" href="{{ url_for('search.faq') }}">{{ ui.icon('help') }} FAQ</a>
+      <span class="public-nav__divider" aria-hidden="true"></span>
+      {% if current_user.is_authenticated %}
+        <a class="public-nav__link public-nav__link--cta" href="{{ url_for('dashboard.dashboard') }}">{{ ui.icon('shield') }} Admin console</a>
+        <a class="public-nav__link public-nav__link--danger" href="{{ url_for('auth.logout') }}">{{ ui.icon('log-out') }} Sign out</a>
+      {% else %}
+        <a class="public-nav__link public-nav__link--cta {{ 'is-active' if request.endpoint == 'auth.login' }}" href="{{ url_for('auth.login') }}">{{ ui.icon('key') }} Sign in</a>
+      {% endif %}
+    </nav>
+
+    <div class="public-header__tools">
+      {% if request.endpoint != 'search.index' and search_form is defined and search_form %}
+      <form class="search-box" method="POST" action="{{ url_for('search.index') }}" role="search">
+        {{ search_form.csrf_token() }}
+        <span class="search-box__icon">{{ ui.icon('search') }}</span>
+        <label class="sr-only" for="global-search">Search indexed pages</label>
+        <input class="search-box__input" id="global-search" type="text" name="phrase" placeholder="Search indexed pages…" autocomplete="off" required>
+        <button class="search-box__submit" type="submit" aria-label="Search">{{ ui.icon('search') }}</button>
+      </form>
+      {% endif %}
+      <button type="button" class="icon-btn" data-theme-toggle aria-label="Toggle light or dark theme" title="Toggle theme">
+        <span class="theme-icon--sun">{{ ui.icon('sun') }}</span>
+        <span class="theme-icon--moon">{{ ui.icon('moon') }}</span>
+      </button>
+      <button type="button" class="icon-btn nav-toggle" data-menu-toggle aria-label="Toggle navigation" aria-expanded="false">
+        {{ ui.icon('menu') }}
+      </button>
+    </div>
+  </div>
+</header>
+{% endblock %}
+
+<main id="main" class="public-main">
+  {{ ui.render_flashes() }}
+  {% block body %}{% endblock %}
+</main>
+
+{% block footer %}
+<footer class="site-footer">
+  <div class="container site-footer__inner">
+    <div class="site-footer__brand">
+      {{ ui.icon('shield') }}
+      <span>© 2026 Poopak · Tor Hidden Service Intelligence</span>
+      <span class="footer-badge">GPLv3</span>
+    </div>
+    <div class="footer-links">
+      <a href="{{ url_for('search.index') }}">Overview</a>
+      <a href="{{ url_for('search.directory') }}">Directory</a>
+      <a href="{{ url_for('search.add_onion') }}">Add onion</a>
+      <a href="{{ url_for('search.faq') }}">FAQ</a>
+      {% if current_user.is_authenticated %}
+      <a href="{{ url_for('dashboard.dashboard') }}">Admin console</a>
+      {% endif %}
+    </div>
+  </div>
+</footer>
+{% endblock %}
+
+<script src="{{ url_for('static', filename='js/ui.js') }}" defer></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

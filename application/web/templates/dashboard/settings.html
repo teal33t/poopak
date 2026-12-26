@@ -1,0 +1,76 @@
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Settings — Poopak Admin{% endblock %}
+{% block page_title %}Settings{% endblock %}
+{% block page_subtitle %}Read-only runtime configuration{% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div>
+    <span class="eyebrow">System</span>
+    <h1>Runtime settings</h1>
+    <p>Safe, non-secret configuration currently active in the Poopak container. Secrets stay in the server-side environment file.</p>
+  </div>
+  <div class="page-title-row__actions">
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('search.index') }}" target="_blank" rel="noopener">{{ ui.icon('external') }} Public site</a>
+  </div>
+</div>
+
+<div class="admin-grid admin-grid--3" style="grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-bottom: 16px;">
+  {% for section in runtime_sections|default([]) %}
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">{{ section.eyebrow }}</span>
+        <h3>{{ section.title }}</h3>
+      </div>
+      <span class="stat-card__icon">{{ ui.icon(section.icon) }}</span>
+    </div>
+    <dl class="kv-list">
+      {% for label, value in section['items'] %}
+      <div class="kv-row">
+        <dt>{{ label }}</dt>
+        <dd>{{ value }}</dd>
+      </div>
+      {% endfor %}
+    </dl>
+  </section>
+  {% endfor %}
+</div>
+
+<div class="admin-grid admin-grid--2">
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Crawler policy</span>
+        <h3>Limits &amp; timeouts</h3>
+      </div>
+    </div>
+    <dl class="kv-list">
+      {% for label, value in policy_items|default([]) %}
+      <div class="kv-row">
+        <dt>{{ label }}</dt>
+        <dd>{{ value }}</dd>
+      </div>
+      {% endfor %}
+    </dl>
+  </section>
+
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Operations</span>
+        <h3>Service health &amp; notes</h3>
+      </div>
+    </div>
+    <p class="muted" style="font-size: 13px; line-height: 1.7; margin-bottom: 14px;">Runtime values are read from container environment variables. Update them in <code>/opt/poopak/.env</code> or the compose override on the server, then recreate the affected services.</p>
+    <div class="table-actions">
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.dashboard') }}">{{ ui.icon('activity') }} Dashboard</a>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.statistics') }}">{{ ui.icon('chart') }} Statistics</a>
+    </div>
+    <div class="callout callout--info" style="margin-top: 16px;">
+      {{ ui.icon('shield') }}
+      <p>Database passwords, Redis credentials and application secret keys are never displayed here.</p>
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -1,96 +1,68 @@
-{% extends "base.html" %}
-{% block body %}
-
-<!--<script src="{{url_for('static', filename='js/d3.v3.min.js')}}"></script>-->
-<script src="{{url_for('static', filename='js/jquery-3.3.1.min.js')}}"></script>
-<script src="{{url_for('static', filename='js/jquery-ui.js')}}"></script>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/jquery-ui.css')}}" >
-
-
-<div class="col-md-12">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-            {% for class, message in messages %}
-                <div class="alert alert-{{class}} text-center fixed-top">
-                    <i class="glyphicon glyphicon-check" ></i> &nbsp;
-                    {{ message }}
-                </div>
-                {% endfor %}
-        {% endif %}
-    {% endwith %}
-    <div class="col-md-3">
-        <h3>
-             <i class="glyphicon glyphicon-dashboard"></i>
-            &nbsp;Dashboard
-        </h3>
-    </div>
-{% include 'dashboard/nav.html' %}
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Upload seed — Poopak Admin{% endblock %}
+{% block page_title %}Upload seed{% endblock %}
+{% block page_subtitle %}Queue onion crawls from a file or pasted list{% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div>
+    <span class="eyebrow">Operations</span>
+    <h1>Upload a seed list</h1>
+    <p>Add multiple onion URLs at once from a text file or paste them directly into the text area.</p>
+  </div>
+  <div class="page-title-row__actions">
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.dashboard') }}">{{ ui.icon('arrow-left') }} Back to dashboard</a>
+  </div>
 </div>
 
-<div class="col-md-12 dashboard" style="margin-top: 15px;">
-    <h4>
-        <i class="glyphicon glyphicon-list"></i>Upload a seed
-    </h4>
-    <hr/>
-    <div class="col-md-12">
-        <form method="POST" enctype="multipart/form-data" action="{{url_for('dashboard.upload_seed')}}">
-            <table class="table table-bordered">
-              <tr>
-                <th>Upload your seed list or paste the list in the text area field.</th>
-                <td>
-                        {{multiple_urls_form.seed_file(class="form-control", style="height: auto;")}}
-                </td>
-              </tr>
-              <tr>
-                <th rowspan="2">
-                        {{multiple_urls_form.urls(class="form-control", style="height: 140px;")}}
-                </th>
-                <td class="text-center" style="max-width: 300px;">
-                    <table class="table">
-                        <tr>
-                            <td><b>EMAILS</b></td><td>{{multiple_urls_form.extract_emails(style="display:inline;")}}</td>
-                            <td><b>BITCOIN ADDRESSES</b></td><td>{{multiple_urls_form.extract_btcaddr(style="display:inline;") }}</td>
-                        </tr>
-                        <tr>
-                            <td>
-                                <b>PUBLIC PGP</b>
-                            </td>
-                            <td>
-                                {{multiple_urls_form.extract_pub_pgp(style="display:inline;", disabled="disabled") }}
-                            </td>
-                      <td>
-                        <b>EXIF Check</b>
+<div class="admin-grid admin-grid--sidebar">
+  <section class="panel">
+    <form class="form-stack" method="POST" enctype="multipart/form-data" action="{{ url_for('dashboard.upload_seed') }}">
+      {{ multiple_urls_form.csrf_token() }}
+      <div class="field">
+        <label for="seed-file">Seed file <span class="muted" style="font-weight: 400;">(.txt or .csv)</span></label>
+        {{ multiple_urls_form.seed_file(class="input", id="seed-file", accept=".txt,.csv") }}
+        <span class="field__hint">Upload a file containing one or more onion URLs.</span>
+      </div>
+      <div class="field">
+        <label for="seed-urls">Or paste URLs</label>
+        {{ multiple_urls_form.urls(class="textarea input--mono", id="seed-urls", rows="8", placeholder="http://xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.onion\nhttp://yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy.onion") }}
+        <span class="field__hint">One onion URL per line. Either a file or pasted URLs is required.</span>
+      </div>
+      <div class="field">
+        <span class="field__label">Extraction options</span>
+        <div class="checkbox-grid">
+          <label class="checkbox">{{ multiple_urls_form.extract_emails() }} <span>Extract emails</span></label>
+          <label class="checkbox">{{ multiple_urls_form.extract_btcaddr() }} <span>Extract BTC addresses</span></label>
+          <label class="checkbox">{{ multiple_urls_form.extract_pub_pgp() }} <span>Extract public PGP keys</span></label>
+        </div>
+      </div>
+      <div class="callout callout--warn">
+        {{ ui.icon('alert') }}
+        <p>Please do not add child abuse material. Submitted onion addresses are crawled over Tor and stored in the index.</p>
+      </div>
+      <div>
+        <button class="btn btn--primary btn--lg" type="submit">{{ ui.icon('zap') }} Run crawler</button>
+      </div>
+    </form>
+  </section>
 
-                            </td>
-                            <td>
-                                {{multiple_urls_form.extract_pub_pgp(style="display:inline;", disabled="disabled") }}
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>
-                                <b>PRIVATE PGP</b>
-                            </td>
-                            <td>
-                                {{multiple_urls_form.extract_pub_pgp(style="display:inline;", disabled="disabled") }}
-                            </td>
-                        </tr>
-                        <tr>
-
-                        </tr>
-                    </table>
-                </td>
-              </tr>
-              <tr>
-                <td class="text-center">
-                        {{multiple_urls_form.submit(class="btn btn-success")}}
-
-                </td>
-              </tr>
-            </table>
-            {{multiple_urls_form.csrf_token() }}
-        </form>
-
+  <aside class="side-stack">
+    <div class="panel info-panel">
+      <span class="eyebrow">Queue flow</span>
+      <h2>What happens after submit?</h2>
+      <ol class="steps">
+        <li>Poopak extracts onion URLs from the file and text area.</li>
+        <li>Each address is queued as a crawler job on the Redis crawler queue.</li>
+        <li>The crawler worker fetches pages through Tor, stores documents and triggers screenshots.</li>
+        <li>Results appear on the dashboard and in the hidden service directory.</li>
+      </ol>
     </div>
+    <div class="panel">
+      <span class="eyebrow">Tip</span>
+      <h2>Accepted formats</h2>
+      <p class="muted" style="font-size: 13px; line-height: 1.7;">Files may contain full <code>http://…onion</code> URLs or bare onion hostnames. Duplicate crawl targets update the existing record when re-crawled.</p>
+    </div>
+  </aside>
 </div>
-
-{%endblock%}
+{% endblock %}
