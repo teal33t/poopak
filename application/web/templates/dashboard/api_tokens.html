@@ -1,0 +1,123 @@
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}API tokens — Poopak Admin{% endblock %}
+{% block page_title %}API tokens{% endblock %}
+{% block page_subtitle %}Token-authenticated JSON API (v1){% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div>
+    <span class="eyebrow"><span class="eyebrow__dot"></span> Access</span>
+    <h1>API tokens</h1>
+    <p>Bearer tokens for the JSON API under <code>/api/v1</code> (stats, search, batches, seed submission, batch controls). Tokens are stored hashed and never grant access to the HTML admin console.</p>
+  </div>
+  <div class="page-title-row__actions">
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.settings') }}">{{ ui.icon('settings') }} Settings</a>
+  </div>
+</div>
+
+<div class="admin-grid admin-grid--sidebar">
+  <section class="panel">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Issued tokens</span>
+        <h3>API tokens</h3>
+      </div>
+      <span class="mono-label">{{ tokens|length }} total</span>
+    </div>
+    {% if new_token %}
+    <div class="callout callout--warn" style="margin-bottom: 14px;">
+      {{ ui.icon('key') }}
+      <div>
+        <p><strong>New token created — copy it now; it will not be shown again.</strong></p>
+        <div class="copy-inline" style="margin-top: 6px;">
+          <code style="overflow-wrap: anywhere;">{{ new_token.raw_token }}</code>
+          <button type="button" class="copy-btn" data-copy="{{ new_token.raw_token }}" aria-label="Copy token">{{ ui.icon('copy') }}</button>
+        </div>
+        <p class="muted" style="font-size: 12px; margin-top: 6px;">Scopes: {{ new_token.scopes|join(', ') }}{% if new_token.expires_at %} · expires {{ new_token.expires_at|datetimeformat }}{% endif %}</p>
+      </div>
+    </div>
+    {% endif %}
+    {% if tokens %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Name</th><th>Prefix</th><th>Scopes</th><th>Created</th><th>Last used</th><th>Uses</th><th>Expires</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for t in tokens %}
+          <tr>
+            <td>{{ t.name }}</td>
+            <td><code class="mono-sm">{{ t.prefix }}…</code></td>
+            <td>{% for scope in t.scopes %}<span class="chip">{{ scope }}</span>{% endfor %}</td>
+            <td class="mono-sm">{{ t.created_at|datetimeformat if t.created_at else '—' }}</td>
+            <td class="mono-sm">{{ t.last_used_at|datetimeformat if t.last_used_at else 'never' }}</td>
+            <td class="mono-sm">{{ t.use_count|default(0) }}</td>
+            <td class="mono-sm">{{ t.expires_at|datetimeformat if t.expires_at else 'never' }}</td>
+            <td>
+              {% if t.revoked_at %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>revoked</span>
+              {% elif t.expires_at and now_utc and t.expires_at < now_utc %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>expired</span>
+              {% else %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>active</span>{% endif %}
+            </td>
+            <td>
+              {% if not t.revoked_at and (not t.expires_at or not now_utc or t.expires_at > now_utc) %}
+              <form method="post" action="{{ url_for('dashboard.api_token_revoke', token_id=t._id|string) }}" data-confirm="Revoke this API token? Requests using it will immediately fail.">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn--danger-ghost btn--sm" type="submit">Revoke</button>
+              </form>
+              {% else %}<span class="muted">—</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="muted" style="font-size: 13px;">No API tokens yet — create one with the form on the right.</p>
+    {% endif %}
+  </section>
+
+  <aside class="side-stack">
+    <section class="panel">
+      <div class="panel__head">
+        <div>
+          <span class="eyebrow">New token</span>
+          <h3>Create a token</h3>
+        </div>
+      </div>
+      <form class="form-stack" method="POST" action="{{ url_for('dashboard.api_tokens') }}" id="api-token-form">
+        {{ form.csrf_token() }}
+        <div class="field">
+          <label for="name">Token name</label>
+          {{ form.name(class="input", id="name") }}
+        </div>
+        <div class="field">
+          <span class="field__label">Scopes</span>
+          <div class="checkbox-grid">
+            <label class="checkbox">{{ form.scope_read() }}<span>read — stats, search, batches</span></label>
+            <label class="checkbox">{{ form.scope_submit() }}<span>submit — create seed batches</span></label>
+            <label class="checkbox">{{ form.scope_admin() }}<span>admin — batch controls</span></label>
+          </div>
+        </div>
+        <div class="field">
+          <label for="expires_days">Expires after (days)</label>
+          {{ form.expires_days(class="input", id="expires_days") }}
+          <span class="field__hint">Leave empty for a token that does not expire; revoke it any time below.</span>
+        </div>
+        <div>{{ form.submit_save(class="btn btn--primary btn--lg") }}</div>
+      </form>
+    </section>
+    <div class="panel">
+      <span class="eyebrow">Endpoints</span>
+      <h2>Using the API</h2>
+      <p class="muted" style="font-size: 12.5px;">Send the token as <code>Authorization: Bearer &lt;token&gt;</code>. Base URL <code>{{ public_base_url or request.url_root.rstrip('/') }}/api/v1</code></p>
+      <ul class="steps">
+        <li><code>GET /stats</code> · <code>GET /search?q=…&amp;status=alive&amp;label=…&amp;since=7&amp;depth=2</code> — read</li>
+        <li><code>GET /batches</code> · <code>GET /batches/&lt;id&gt;</code> — read</li>
+        <li><code>POST /seeds</code> <code>{"urls": ["http://…onion"], "label": "…", "preset": "coverage"}</code> — submit</li>
+        <li><code>POST /batches/&lt;id&gt;/pause|resume|cancel|retry</code> — admin</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/crawl.js') }}" defer></script>
+{% endblock %}

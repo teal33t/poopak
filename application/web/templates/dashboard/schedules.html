@@ -42,7 +42,7 @@
               </div>
             </td>
             <td>{% if s.enabled %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>enabled</span>{% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>paused</span>{% endif %}</td>
-            <td class="mono-sm">{{ s.interval_minutes|default(0) }} min</td>
+            <td class="mono-sm">{% if s.cron_expression %}<code>cron {{ s.cron_expression }}</code>{% else %}{{ s.interval_minutes|default(0) }} min{% endif %}</td>
             <td class="mono-sm">{{ s.next_run_at|datetimeformat if s.next_run_at else '—' }}</td>
             <td class="mono-sm">{% if s.last_run_at %}{{ s.last_run_at|datetimeformat }}{% if s.last_status %} · {{ s.last_status }}{% endif %}{% else %}never{% endif %}</td>
             <td>{% if s.last_batch_id %}<a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.job_detail', batch_id=s.last_batch_id|string) }}">{{ ui.icon('eye') }} Watch</a>{% else %}<span class="muted">—</span>{% endif %}</td>
@@ -80,6 +80,11 @@
             <label for="priority">Queue priority</label>
             {{ form.priority(class="input", id="priority") }}
           </div>
+        </div>
+        <div class="field">
+          <label for="cron_expression">Cron expression <span class="muted" style="font-weight: 400;">(optional — overrides the interval)</span></label>
+          {{ form.cron_expression(class="input input--mono", id="cron_expression") }}
+          <span class="field__hint">5 fields: minute hour day-of-month month weekday (UTC), e.g. <code>0 3 * * *</code> daily at 03:00.</span>
         </div>
         <div class="field">
           <label for="seed-urls">Seed URLs</label>

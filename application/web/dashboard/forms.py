@@ -182,6 +182,11 @@ class ScheduleForm(SeedStudioForm):
 
     name = StringField("Schedule name", validators=[DataRequired(), Length(max=160)], render_kw={"placeholder": "e.g. Daily directory sweep"})
     interval_minutes = IntegerField("Repeat every (minutes)", default=1440, validators=[DataRequired(), NumberRange(1, 100000)])
+    cron_expression = StringField(
+        "Cron expression (optional)",
+        validators=[Optional(), Length(max=120)],
+        render_kw={"placeholder": "minute hour day month weekday — e.g. 0 3 * * * overrides the interval"},
+    )
     submit_save = SubmitField("Save schedule")
 
 
@@ -204,3 +209,13 @@ class RequeueForm(FlaskForm):
     max_pages_per_batch = IntegerField("Pages per batch", default=50000, validators=[NumberRange(1, 1000000)])
     max_duration_hours = IntegerField("Time budget (hours)", default=72, validators=[NumberRange(1, 720)])
     submit = SubmitField("Requeue as new batch")
+
+class ApiTokenForm(FlaskForm):
+    """Create an API token with scopes and optional expiry."""
+
+    name = StringField("Token name", validators=[DataRequired(), Length(max=120)], render_kw={"placeholder": "e.g. MCP bridge"})
+    scope_read = BooleanField("read — stats, search, batches", default=True)
+    scope_submit = BooleanField("submit — create seed batches", default=False)
+    scope_admin = BooleanField("admin — pause, resume, cancel, retry batches", default=False)
+    expires_days = IntegerField("Expires after (days)", validators=[Optional(), NumberRange(1, 3650)], render_kw={"placeholder": "empty = never"})
+    submit_save = SubmitField("Create token")

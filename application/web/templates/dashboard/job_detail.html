@@ -240,6 +240,63 @@
   </dl>
 </section>
 
+{% set shares = shares|default([], true) %}
+<details class="details-card" style="margin-bottom: 16px;">
+  <summary>Reports &amp; sharing <span class="mono-label">JSON · STIX 2.1 · MISP · expiring read-only links</span>{{ ui.icon('chevron-right') }}</summary>
+  <div class="details-card__body">
+    <div class="toolbar" style="margin-bottom: 14px;">
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.job_report', batch_id=batch_id) }}" target="_blank" rel="noopener">{{ ui.icon('file') }} Printable report</a>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.job_report_json', batch_id=batch_id) }}">{{ ui.icon('download') }} Report JSON</a>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_structured', batch_id=batch_id, fmt='stix') }}">{{ ui.icon('download') }} STIX 2.1</a>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_structured', batch_id=batch_id, fmt='misp') }}">{{ ui.icon('download') }} MISP</a>
+    </div>
+    <form method="post" action="{{ url_for('dashboard.job_share_create', batch_id=batch_id) }}" class="toolbar" style="align-items: flex-end;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field" style="min-width: 220px;">
+        <label for="share-ttl">Read-only share link</label>
+        <select class="input" id="share-ttl" name="ttl_hours">
+          <option value="24">Expires in 24 hours</option>
+          <option value="168" selected>Expires in 7 days</option>
+          <option value="720">Expires in 30 days</option>
+        </select>
+      </div>
+      <button class="btn btn--primary btn--sm" type="submit">{{ ui.icon('link') }} Create share link</button>
+      <span class="muted" style="font-size: 12px;">Link is shown once in the flash message; only its hash is stored.</span>
+    </form>
+    {% if shares %}
+    <div class="table-wrap" style="margin-top: 12px;">
+      <table class="data-table" style="min-width: 320px;">
+        <thead><tr><th>Prefix</th><th>Created</th><th>Expires</th><th>Views</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for sh in shares %}
+          <tr>
+            <td><code class="mono-sm">{{ sh.prefix }}…</code></td>
+            <td class="mono-sm">{{ sh.created_at|datetimeformat }}</td>
+            <td class="mono-sm">{{ sh.expires_at|datetimeformat }}</td>
+            <td class="mono-sm">{{ sh.views|default(0) }}</td>
+            <td>
+              {% if sh.revoked_at %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>revoked</span>
+              {% elif sh.expires_at and now_utc and sh.expires_at < now_utc %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>expired</span>
+              {% else %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>active</span>{% endif %}
+            </td>
+            <td>
+              {% if not sh.revoked_at and sh.expires_at and now_utc and sh.expires_at > now_utc %}
+              <form method="post" action="{{ url_for('dashboard.share_revoke', share_id=sh._id|string) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="batch_id" value="{{ batch_id }}">
+                <button class="btn btn--danger-ghost btn--sm" type="submit">Revoke</button>
+              </form>
+              {% else %}<span class="muted">—</span>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</details>
+
 {% if s.can.requeue %}
 <details class="details-card">
   <summary>Requeue these seeds as a new batch <span class="mono-label">history is preserved</span>{{ ui.icon('chevron-right') }}</summary>

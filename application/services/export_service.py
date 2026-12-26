@@ -10,7 +10,9 @@ import csv
 import io
 import json
 import logging
-from typing import Any, Dict, Iterator, List
+import uuid
+from datetime import datetime
+from typing import Any, Dict, Iterator, List, Optional
 
 from application.repositories.crawl_job_repository import CrawlJobRepository
 from application.repositories.seed_batch_repository import SeedBatchRepository, to_object_id
@@ -101,6 +103,193 @@ class ExportService:
         self.settings = settings
         self.batches = SeedBatchRepository(database)
         self.jobs = CrawlJobRepository(database)
+        self.hosts = database["crawl_hosts"]
+        self.edges = database["edges"]
+        self.documents = database["documents"]
+
+    def _hosts(self, batch_id: Any, limit: int = 5000) -> List[Dict[str, Any]]:
+        oid = to_object_id(batch_id)
+        if oid is None:
+            return []
+        return list(self.hosts.find({"batch_id": oid}).sort([("done", -1)]).limit(limit))
+
+    def batch_report(self, batch_id: Any) -> Optional[Dict[str, Any]]:
+        """
+        Structured report for one batch: summary, policy, stats, hosts, edges
+        breakdown and recent page outcomes (JSON-safe).
+        """
+        batch = self.batches.find_by_id(batch_id)
+        if batch is None:
+            return None
+        oid = batch["_id"]
+        counts = self.jobs.counts_by_status(oid)
+        depth = self.jobs.depth_histogram(oid)
+        hosts = self._hosts(oid, limit=200)
+        edges_group = list(
+            self.edges.aggregate(
+                [
+                    {"$match": {"batch_id": oid}},
+                    {"$group": {"_id": {"kind": "$kind", "is_followed": "$is_followed", "reason": "$reason"}, "count": {"$sum": 1}}},
+                    {"$sort": {"count": -1}},
+                ]
+            )
+        )
+        recent = self.jobs.recent(oid, limit=25, exclude_status="queued")
+        report = {
+            "generator": {"name": "Poopak", "version": getattr(self.settings, "APP_VERSION", "")},
+            "generated_at": datetime.utcnow(),
+            "batch": {key: batch.get(key) for key in (
+                "_id", "label", "labels", "status", "stop_reason", "error", "source", "preset", "priority",
+                "requeue_of", "schedule_id", "watchlist_id", "created_at", "started_at", "finished_at",
+                "submitted_by", "policy",
+            )},
+            "stats": batch.get("stats") or {},
+            "job_counts": counts,
+            "depth_histogram": depth,
+            "documents": self.documents.count_documents({"seed_batch_id": str(oid)}),
+            "hosts": [
+                {
+                    "host": host.get("host"),
+                    "done": host.get("done", 0),
+                    "failed": host.get("failed", 0),
+                    "reserved": host.get("queued", 0),
+                    "down": bool(host.get("down")),
+                    "new_host": bool(host.get("new_host")),
+                    "last_ok_at": host.get("last_ok_at"),
+                }
+                for host in hosts
+            ],
+            "hosts_total": self.hosts.count_documents({"batch_id": oid}),
+            "edges": {
+                "total": self.edges.count_documents({"batch_id": oid}),
+                "by_kind": [
+                    {
+                        "kind": row["_id"].get("kind"),
+                        "is_followed": bool(row["_id"].get("is_followed")),
+                        "reason": row["_id"].get("reason") or "",
+                        "count": row["count"],
+                    }
+                    for row in edges_group
+                ],
+            },
+            "recent_jobs": [
+                {
+                    "url": job.get("url"),
+                    "status": job.get("status"),
+                    "http_status": job.get("http_status"),
+                    "depth": job.get("depth"),
+                    "links_found": job.get("links_found"),
+                    "error": job.get("error"),
+                    "reason": job.get("reason"),
+                }
+                for job in recent
+            ],
+        }
+        return jsonable(report)
+
+    _STIX_NAMESPACE = uuid.UUID("7d1e6f5e-4f2a-5d6c-9a1b-2c3d4e5f6071")
+
+    def batch_stix(self, batch_id: Any) -> Optional[Dict[str, Any]]:
+        """STIX 2.1 bundle with one indicator per onion host observed in the batch."""
+        batch = self.batches.find_by_id(batch_id)
+        if batch is None:
+            return None
+        oid = batch["_id"]
+        stamp = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+        namespace = self._STIX_NAMESPACE
+        labels = [str(label) for label in (batch.get("labels") or [])][:8]
+        objects: List[Dict[str, Any]] = [
+            {
+                "type": "identity",
+                "spec_version": "2.1",
+                "id": "identity--" + str(uuid.uuid5(namespace, "poopak-identity")),
+                "created": stamp,
+                "modified": stamp,
+                "name": "Poopak",
+                "identity_class": "system",
+                "description": "Tor hidden-service crawler and index",
+            }
+        ]
+        for host in self._hosts(oid, limit=5000):
+            onion = host.get("host") or ""
+            if not onion:
+                continue
+            objects.append(
+                {
+                    "type": "indicator",
+                    "spec_version": "2.1",
+                    "id": "indicator--" + str(uuid.uuid5(namespace, "onion:" + onion)),
+                    "created": stamp,
+                    "modified": stamp,
+                    "name": onion,
+                    "description": f"Tor onion service observed by Poopak ({int(host.get('done') or 0)} pages crawled)",
+                    "pattern": f"[url:value = 'http://{onion}/']",
+                    "pattern_type": "stix",
+                    "valid_from": stamp,
+                    "indicator_types": ["unknown"],
+                    "labels": (["tor-onion-service"] + labels)[:10],
+                    "x_poopak_batch_id": str(oid),
+                    "x_poopak_onion_host": onion,
+                    "x_poopak_pages_crawled": int(host.get("done") or 0),
+                    "x_poopak_online": not bool(host.get("down")),
+                    "x_poopak_first_seen": jsonable(host.get("first_seen_at")),
+                    "x_poopak_last_ok": jsonable(host.get("last_ok_at")),
+                }
+            )
+        return {
+            "type": "bundle",
+            "id": "bundle--" + str(uuid.uuid5(namespace, f"bundle:{oid}:{stamp}")),
+            "objects": objects,
+        }
+
+    def batch_misp(self, batch_id: Any) -> Optional[Dict[str, Any]]:
+        """MISP core-format event: onion hostnames + seed URLs as attributes."""
+        batch = self.batches.find_by_id(batch_id)
+        if batch is None:
+            return None
+        oid = batch["_id"]
+        attributes: List[Dict[str, Any]] = []
+        for host in self._hosts(oid, limit=5000):
+            onion = host.get("host")
+            if onion:
+                attributes.append(
+                    {
+                        "type": "hostname",
+                        "category": "Network activity",
+                        "value": onion,
+                        "to_ids": False,
+                        "comment": f"Tor onion service — Poopak crawl batch {oid}, {int(host.get('done') or 0)} pages crawled",
+                    }
+                )
+        for url in self.jobs.seed_urls(oid, limit=2000):
+            attributes.append(
+                {
+                    "type": "link",
+                    "category": "Network activity",
+                    "value": url,
+                    "to_ids": False,
+                    "comment": "Seed URL from Poopak crawl batch",
+                }
+            )
+        created = batch.get("created_at") or datetime.utcnow()
+        tags = [{"name": "poopak:crawl-batch"}, {"name": f"poopak:batch-{str(oid)[:8]}"}] + [
+            {"name": f"poopak:{str(label)[:60]}"} for label in (batch.get("labels") or [])
+        ]
+        info = f"Poopak crawl batch: {batch.get('label') or oid} ({batch.get('status')})"
+        return {
+            "Event": {
+                "info": info[:255],
+                "distribution": "0",
+                "threat_level_id": "4",
+                "analysis": "2",
+                "date": created.strftime("%Y-%m-%d"),
+                "published": False,
+                "Orgc": {"name": "Poopak"},
+                "Org": {"name": "Poopak"},
+                "Attribute": attributes,
+                "Tag": tags,
+            }
+        }
 
     def batches_csv(self) -> Iterator[str]:
         """Header + one row per batch, newest first."""

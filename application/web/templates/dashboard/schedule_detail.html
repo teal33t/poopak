@@ -13,7 +13,7 @@
     <h1 style="margin-top: 10px; overflow-wrap: anywhere;">{{ s.name }}</h1>
     <div class="job-meta">
       {% if s.enabled %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>enabled</span>{% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>paused</span>{% endif %}
-      <span class="mono-label">every {{ s.interval_minutes }} min</span>
+      <span class="mono-label">{% if s.cron_expression %}cron {{ s.cron_expression }}{% else %}every {{ s.interval_minutes }} min{% endif %}</span>
       <span class="mono-label">priority {{ s.priority|default('normal') }}</span>
       <span class="mono-label">preset {{ s.preset|default('custom') }}</span>
       {% for tag in s.labels|default([]) %}<span class="chip">{{ tag }}</span>{% endfor %}
@@ -50,7 +50,7 @@
       <div class="definition-item"><dt>Last status</dt><dd>{{ s.last_status|default('—') }}{% if s.last_trigger %} ({{ s.last_trigger }}){% endif %}</dd></div>
       <div class="definition-item"><dt>Last batch</dt><dd>{% if s.last_batch_id %}<a class="link" href="{{ url_for('dashboard.job_detail', batch_id=s.last_batch_id|string) }}">Open watcher</a>{% else %}<span class="muted">—</span>{% endif %}</dd></div>
       <div class="definition-item"><dt>Created</dt><dd>{{ s.created_at|datetimeformat if s.created_at else '—' }} · {{ s.created_by|default('admin') }}</dd></div>
-      <div class="definition-item"><dt>Interval</dt><dd>{{ s.interval_minutes }} minutes</dd></div>
+      <div class="definition-item"><dt>Schedule</dt><dd>{% if s.cron_expression %}cron <code>{{ s.cron_expression }}</code>{% else %}every {{ s.interval_minutes }} minutes{% endif %}</dd></div>
     </dl>
     <div class="panel__head" style="margin-top: 14px;">
       <div>
@@ -112,6 +112,7 @@
         <div class="field"><label for="name">Schedule name</label>{{ edit_form.name(class="input", id="name") }}</div>
         <div class="field"><label for="interval_minutes">Repeat every (minutes)</label>{{ edit_form.interval_minutes(class="input", id="interval_minutes") }}</div>
       </div>
+      <div class="field"><label for="cron_expression">Cron expression <span class="muted" style="font-weight: 400;">(optional — overrides the interval)</span></label>{{ edit_form.cron_expression(class="input input--mono", id="cron_expression") }}</div>
       <div class="form-row">
         <div class="field"><label for="priority">Queue priority</label>{{ edit_form.priority(class="input", id="priority") }}</div>
         <div class="field"><label for="labels">Tags</label>{{ edit_form.labels(class="input", id="labels") }}</div>

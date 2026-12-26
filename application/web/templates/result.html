@@ -2,6 +2,10 @@
 {% import "_ui.html" as ui %}
 {% set results = results|default([]) %}
 {% set all_count = all_count|default(0) %}
+{% set f = filters|default({}, true) %}
+{% set qp = query_params|default({}, true) %}
+{% set options = filter_options|default({'labels': [], 'batches': []}, true) %}
+{% set saved = saved_searches|default([], true) %}
 {% block title %}Search “{{ phrase }}” — Poopak{% endblock %}
 {% block body %}
 <div class="container page">
@@ -9,12 +13,97 @@
     <div>
       <span class="eyebrow">Search results</span>
       <h1>“{{ phrase }}”</h1>
-      <p class="page-head__meta">{{ all_count }} result{% if all_count != 1 %}s{% endif %}{% if search_method is defined and search_method %} · via <span class="pill">{{ search_method }}</span>{% endif %}</p>
+      <p class="page-head__meta">{{ all_count }} result{% if all_count != 1 %}s{% endif %}{% if search_method is defined and search_method %} · via <span class="pill">{{ search_method }}</span>{% endif %}{% if qp %} · filtered{% endif %}</p>
     </div>
     <div class="page-head__actions">
-      <a class="btn btn--ghost btn--sm" href="{{ url_for('search.directory') }}">{{ ui.icon('list') }} Browse directory</a>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('search.saved_searches') }}">{{ ui.icon('list') }} Saved searches</a>
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('search.directory') }}">{{ ui.icon('database') }} Browse directory</a>
     </div>
   </div>
+
+  <section class="panel" style="margin-bottom: 16px;">
+    <div class="panel__head">
+      <div>
+        <span class="eyebrow">Refine</span>
+        <h3>Filters</h3>
+      </div>
+      {% if qp %}<a class="link-subtle" href="{{ url_for('search.search', phrase=phrase) }}">Clear filters {{ ui.icon('x') }}</a>{% endif %}
+    </div>
+    <form method="GET" action="{{ url_for('search.search', phrase=phrase) }}" class="filter-grid">
+      <div class="field">
+        <label for="filter-status">Status</label>
+        <select class="input" id="filter-status" name="status">
+          <option value="">All statuses</option>
+          <option value="alive" {% if f.get('status') == 'alive' %}selected{% endif %}>Alive only (HTTP 200)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="filter-since">Captured</label>
+        <select class="input" id="filter-since" name="since">
+          <option value="">Any time</option>
+          {% for days, label in [(1, 'Last 24 hours'), (7, 'Last 7 days'), (30, 'Last 30 days'), (90, 'Last 90 days')] %}
+          <option value="{{ days }}" {% if f.get('since_days') == days %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="filter-depth">Max depth</label>
+        <select class="input" id="filter-depth" name="depth">
+          <option value="">Any depth</option>
+          {% for level in [0, 1, 2, 3] %}
+          <option value="{{ level }}" {% if f.get('depth_max') is not none and f.get('depth_max') == level %}selected{% endif %}>&le; {{ level }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="filter-label">Label</label>
+        <select class="input" id="filter-label" name="label">
+          <option value="">All labels</option>
+          {% for label in options.labels %}
+          <option value="{{ label }}" {% if f.get('label') == label %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="filter-batch">Crawl batch</label>
+        <select class="input" id="filter-batch" name="batch">
+          <option value="">All batches</option>
+          {% for b in options.batches %}
+          <option value="{{ b._id|string }}" {% if f.get('batch') == b._id|string %}selected{% endif %}>{{ (b.label or 'Batch')|truncate(34) }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <button class="btn btn--primary" type="submit" style="width: 100%; justify-content: center;">{{ ui.icon('filter') }} Apply filters</button>
+      </div>
+    </form>
+    {% if saved %}
+    <div class="chip-row" style="margin-top: 12px;">
+      <span class="field__label" style="margin-right: 4px;">Saved:</span>
+      {% for s in saved %}
+      <a class="chip" href="{{ url_for('search.search', phrase=s.phrase) }}{% if s.query_string %}?{{ s.query_string }}{% endif %}">{{ s.name }}</a>
+      {% endfor %}
+      <a class="chip" href="{{ url_for('search.saved_searches') }}">Manage…</a>
+    </div>
+    {% endif %}
+    <details class="details-card" style="margin-top: 12px;">
+      <summary>Save this search <span class="mono-label">phrase + active filters</span>{{ ui.icon('chevron-right') }}</summary>
+      <div class="details-card__body">
+        <form method="POST" action="{{ url_for('search.saved_search_save') }}" class="toolbar" style="align-items: flex-end;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="phrase" value="{{ phrase }}">
+          {% for key, value in qp.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+          <input type="hidden" name="next" value="{{ current_url|default(url_for('search.search', phrase=phrase)) }}">
+          <div class="field" style="min-width: 240px;">
+            <label for="saved-name">Name</label>
+            <input class="input" id="saved-name" name="name" maxlength="120" placeholder="e.g. Persian news onions" required>
+          </div>
+          <button class="btn btn--primary" type="submit">{{ ui.icon('plus') }} Save search</button>
+        </form>
+        <p class="muted" style="font-size: 12px; margin-top: 8px;">Saving again under the same name updates that saved search.</p>
+      </div>
+    </details>
+  </section>
 
   {% if results %}
   <div class="result-list">
@@ -37,7 +126,9 @@
         </div>
         <div class="result-card__meta">
           <span>{{ ui.icon('clock') }} {{ item.seen_time|datetimeformat if item.seen_time else 'Unknown time' }}</span>
+          {% if item.depth is defined and item.depth is not none %}<span>depth {{ item.depth }}</span>{% endif %}
           {% if item.capture_id %}<span>capture {{ item.capture_id[:12] }}</span>{% endif %}
+          {% for tag in item.labels|default([]) %}<span class="chip">{{ tag }}</span>{% endfor %}
         </div>
         {% if item.body %}
         <p class="result-card__excerpt">{{ item.body|limitbody(260) }}</p>
@@ -52,14 +143,31 @@
     </article>
     {% endfor %}
   </div>
-  {% if pagination is defined and pagination %}{{ ui.pager(pagination, 'search.search', phrase) }}{% endif %}
+  {% if pagination is defined and pagination and pagination.pages > 1 %}
+  {% if pagination_url_for is defined and pagination_url_for %}
+  <nav class="pager" aria-label="Pagination">
+    {% if pagination.has_prev %}<a class="pager__btn" href="{{ pagination_url_for(pagination.prev_page) }}">{{ ui.icon('chevron-left') }} Prev</a>{% else %}<span class="pager__btn is-disabled">{{ ui.icon('chevron-left') }} Prev</span>{% endif %}
+    <div class="pager__pages">
+      {% for page in pagination.iter_pages() %}
+        {% if page %}
+          {% if page == pagination.page %}<span class="pager__page is-current" aria-current="page">{{ page }}</span>{% else %}<a class="pager__page" href="{{ pagination_url_for(page) }}">{{ page }}</a>{% endif %}
+        {% else %}<span class="pager__ellipsis">…</span>{% endif %}
+      {% endfor %}
+    </div>
+    {% if pagination.has_next %}<a class="pager__btn" href="{{ pagination_url_for(pagination.page + 1) }}">Next {{ ui.icon('chevron-right') }}</a>{% else %}<span class="pager__btn is-disabled">Next {{ ui.icon('chevron-right') }}</span>{% endif %}
+  </nav>
+  {% else %}
+  {{ ui.pager(pagination, 'search.search', phrase) }}
+  {% endif %}
+  {% endif %}
   {% else %}
   <div class="empty-state">
     <span class="empty-state__icon">{{ ui.icon('search') }}</span>
     <h2>No matches in the index</h2>
-    <p>Try a broader phrase or a different keyword. You can also browse everything already captured in the directory.</p>
+    <p>{% if qp %}No results match “{{ phrase }}” with the current filters. Try clearing a filter or a broader phrase.{% else %}Try a broader phrase or a different keyword. You can also browse everything already captured in the directory.{% endif %}</p>
     <div class="page-head__actions" style="margin-top: 6px;">
-      <a class="btn btn--primary btn--sm" href="{{ url_for('search.directory') }}">{{ ui.icon('list') }} Open directory</a>
+      {% if qp %}<a class="btn btn--primary btn--sm" href="{{ url_for('search.search', phrase=phrase) }}">{{ ui.icon('x') }} Clear filters</a>{% endif %}
+      <a class="btn btn--ghost btn--sm" href="{{ url_for('search.directory') }}">{{ ui.icon('list') }} Open directory</a>
       <a class="btn btn--ghost btn--sm" href="{{ url_for('search.index') }}">{{ ui.icon('arrow-left') }} New search</a>
     </div>
   </div>

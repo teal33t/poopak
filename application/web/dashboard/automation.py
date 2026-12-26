@@ -12,11 +12,11 @@ import logging
 from datetime import datetime
 from typing import Any, Optional
 
-from flask import flash, redirect, render_template, request, url_for
+from flask import current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from application.crawler.url_policy import POLICY_PRESETS
-from application.services.scheduler_service import SchedulerService, next_run_time
+from application.services.scheduler_service import SchedulerService, next_schedule_run, parse_cron
 from application.services.seed_service import SeedService, canonical_seed_targets, normalize_labels
 from application.services.watch_service import WatchService
 from application.utils.exceptions import DocumentNotFoundError, ValidationError
@@ -24,7 +24,7 @@ from application.web.decorators import inject_services
 from application.web.search.forms import SearchForm
 
 from . import dashboardbp
-from .forms import ScheduleForm, WatchlistForm
+from .forms import ApiTokenForm, ScheduleForm, WatchlistForm
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +52,7 @@ def _prefill_schedule_form(form: ScheduleForm, schedule: dict) -> None:
     form.urls.data = schedule.get("seeds_text") or ""
     form.labels.data = ", ".join(schedule.get("labels") or [])
     form.interval_minutes.data = schedule.get("interval_minutes") or 1440
+    form.cron_expression.data = schedule.get("cron_expression") or ""
     form.priority.data = schedule.get("priority") or "normal"
     preset_values = {"coverage", "max_coverage", "single_page"}
     form.preset.data = schedule.get("preset") if schedule.get("preset") in preset_values else "coverage"
@@ -76,8 +77,13 @@ def _schedule_fields_from_form(form: ScheduleForm) -> dict:
     targets = canonical_seed_targets(form.urls.data or "")
     if not targets:
         raise ValidationError("Add at least one valid v3 onion URL to the schedule")
+    cron = (form.cron_expression.data or "").strip()
+    if cron and parse_cron(cron) is None:
+        raise ValidationError("Cron expression is not valid — use 5 fields: minute hour day-of-month month weekday (e.g. 0 3 * * *).")
+    name = (form.name.data or "").strip()[:160] or "Seed schedule"
     return {
-        "name": (form.name.data or "").strip()[:160] or "Seed schedule",
+        "name": name,
+        "name_key": name.lower(),
         "labels": normalize_labels(form.labels.data),
         "seeds_text": "\n".join(info.url for info in targets),
         "seed_count": len(targets),
@@ -85,6 +91,7 @@ def _schedule_fields_from_form(form: ScheduleForm) -> dict:
         "preset": form.preset.data or "coverage",
         "priority": form.priority.data if form.priority.data in ("normal", "high") else "normal",
         "interval_minutes": int(form.interval_minutes.data),
+        "cron_expression": cron or None,
     }
 
 
@@ -105,21 +112,24 @@ def schedules(scheduler_service: SchedulerService = None) -> Any:
             except ValidationError as exc:
                 flash(str(exc), "danger")
             else:
-                now = datetime.utcnow()
-                schedule_id = scheduler_service.schedules.create(
-                    {
-                        **fields,
-                        "enabled": True,
-                        "next_run_at": next_run_time(now, fields["interval_minutes"]),
-                        "last_run_at": None,
-                        "last_batch_id": None,
-                        "last_trigger": None,
-                        "last_status": None,
-                        "created_by": current_user.get_id() or "admin",
-                    }
-                )
-                flash("Schedule created.", "success")
-                return redirect(url_for("dashboard.schedule_detail", schedule_id=schedule_id))
+                if scheduler_service.schedules.find_by_name_key(fields["name_key"]) is not None:
+                    flash(f"A schedule named “{fields['name']}” already exists.", "danger")
+                else:
+                    now = datetime.utcnow()
+                    schedule_id = scheduler_service.schedules.create(
+                        {
+                            **fields,
+                            "enabled": True,
+                            "next_run_at": next_schedule_run(fields, now),
+                            "last_run_at": None,
+                            "last_batch_id": None,
+                            "last_trigger": None,
+                            "last_status": None,
+                            "created_by": current_user.get_id() or "admin",
+                        }
+                    )
+                    flash("Schedule created.", "success")
+                    return redirect(url_for("dashboard.schedule_detail", schedule_id=schedule_id))
         else:
             _flash_form_errors(form)
     rows = scheduler_service.schedules.find_recent(limit=100)
@@ -164,15 +174,19 @@ def schedule_edit(schedule_id: str, scheduler_service: SchedulerService = None) 
         except ValidationError as exc:
             flash(str(exc), "danger")
         else:
-            now = datetime.utcnow()
-            fields["next_run_at"] = next_run_time(now, fields["interval_minutes"])
-            try:
-                scheduler_service.schedules.update(schedule_id, fields)
-            except DocumentNotFoundError:
-                flash("Schedule not found.", "error")
-                return redirect(url_for("dashboard.schedules"))
-            flash("Schedule updated.", "success")
-            return redirect(url_for("dashboard.schedule_detail", schedule_id=schedule_id))
+            clash = scheduler_service.schedules.find_by_name_key(fields["name_key"])
+            if clash is not None and clash.get("_id") != schedule.get("_id"):
+                flash(f"A schedule named “{fields['name']}” already exists.", "danger")
+            else:
+                now = datetime.utcnow()
+                fields["next_run_at"] = next_schedule_run(fields, now)
+                try:
+                    scheduler_service.schedules.update(schedule_id, fields)
+                except DocumentNotFoundError:
+                    flash("Schedule not found.", "error")
+                    return redirect(url_for("dashboard.schedules"))
+                flash("Schedule updated.", "success")
+                return redirect(url_for("dashboard.schedule_detail", schedule_id=schedule_id))
     else:
         _flash_form_errors(form)
     return render_template(
@@ -222,7 +236,7 @@ def schedule_toggle(schedule_id: str, scheduler_service: SchedulerService = None
     enabled = not bool(schedule.get("enabled"))
     fields: dict = {"enabled": enabled}
     if enabled:
-        fields["next_run_at"] = next_run_time(datetime.utcnow(), schedule.get("interval_minutes") or 1440)
+        fields["next_run_at"] = next_schedule_run(schedule, datetime.utcnow())
     scheduler_service.schedules.update(schedule_id, fields)
     flash("Schedule enabled." if enabled else "Schedule disabled.", "success")
     return redirect(url_for("dashboard.schedule_detail", schedule_id=schedule_id))
@@ -363,3 +377,57 @@ def watchlist_delete(watchlist_id: str, watch_service: WatchService = None) -> A
     else:
         flash("Watchlist not found.", "error")
     return redirect(url_for("dashboard.watchlists"))
+
+
+# ---- API tokens -------------------------------------------------------------
+
+
+@dashboardbp.route("/api-tokens", methods=["GET", "POST"])
+@login_required
+@inject_services("api_token_service")
+def api_tokens(api_token_service=None) -> Any:
+    """List API tokens and create a new one (raw value shown once)."""
+    search_form = SearchForm(request.form)
+    form = ApiTokenForm()
+    new_token = None
+    if request.method == "POST":
+        if form.validate_on_submit():
+            scopes = [
+                name
+                for name, enabled in (
+                    ("read", form.scope_read.data),
+                    ("submit", form.scope_submit.data),
+                    ("admin", form.scope_admin.data),
+                )
+                if enabled
+            ]
+            if not scopes:
+                flash("Select at least one scope.", "danger")
+            else:
+                new_token = api_token_service.create(
+                    form.name.data,
+                    scopes,
+                    created_by=current_user.get_id() or "admin",
+                    expires_days=form.expires_days.data,
+                )
+        else:
+            _flash_form_errors(form)
+    return render_template(
+        "dashboard/api_tokens.html",
+        form=form,
+        tokens=api_token_service.list_tokens(),
+        new_token=new_token,
+        public_base_url=(getattr(current_app.settings, "PUBLIC_BASE_URL", "") or "").rstrip("/"),
+        now_utc=datetime.utcnow(),
+        search_form=search_form,
+    )
+
+
+@dashboardbp.route("/api-tokens/<token_id>/revoke", methods=["POST"])
+@login_required
+@inject_services("api_token_service")
+def api_token_revoke(token_id: str, api_token_service=None) -> Any:
+    """Revoke an API token."""
+    ok = api_token_service.revoke(token_id)
+    flash("API token revoked." if ok else "Token not found or already revoked.", "success" if ok else "warning")
+    return redirect(url_for("dashboard.api_tokens"))

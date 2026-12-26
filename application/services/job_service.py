@@ -26,7 +26,7 @@ from application.repositories.crawl_job_repository import (
     CrawlJobRepository,
 )
 from application.repositories.edge_repository import EdgeRepository
-from application.repositories.indexes import backfill_document_provenance, ensure_crawl_indexes
+from application.repositories.indexes import backfill_document_provenance, backfill_schedule_name_keys, ensure_crawl_indexes
 from application.repositories.seed_batch_repository import (
     ACTIVE_BATCH_STATUSES,
     SeedBatchRepository,
@@ -433,6 +433,7 @@ def prepare_crawl_engine(settings: Optional[Settings] = None, database=None, que
     try:
         ensure_crawl_indexes(database)
         backfill_document_provenance(database, limit=2000)
+        backfill_schedule_name_keys(database)
     except Exception as exc:
         logger.warning(f"Crawl index setup failed: {exc}")
     try:
