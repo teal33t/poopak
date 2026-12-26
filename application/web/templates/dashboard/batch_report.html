@@ -152,6 +152,7 @@
     <div class="definition-item"><dt>Concurrency</dt><dd>{{ b.policy.concurrency_total }} fetches · {{ b.policy.concurrency_per_host }} per host</dd></div>
     <div class="definition-item"><dt>Redirects</dt><dd>max {{ b.policy.max_redirect_hops }} hops</dd></div>
     <div class="definition-item"><dt>Screenshots</dt><dd>{{ b.policy.screenshot_policy }}</dd></div>
+    <div class="definition-item"><dt>JS rendering</dt><dd>{{ b.policy.js_render|default('auto') }}</dd></div>
     <div class="definition-item"><dt>Recrawl after</dt><dd>{{ b.policy.recrawl_after_days }} days</dd></div>
   </dl>
 </section>

@@ -56,6 +56,13 @@
     var activeStatuses = ["queued", "running", "paused"];
     var timer = null;
     var failures = 0;
+    var previousStatus = root.getAttribute("data-status");
+    var terminalMessages = {
+      completed: ["Batch completed", "success"],
+      failed: ["Batch failed — open the watcher for the error", "danger"],
+      budget_exhausted: ["Batch stopped at its budget", "warning"],
+      cancelled: ["Batch cancelled", "warning"]
+    };
 
     var updatePill = function (status) {
       var pill = document.getElementById("batch-status-pill");
@@ -198,6 +205,12 @@
         var value = Number(getPath(data, el.getAttribute("data-live-bar")) || 0);
         el.style.width = Math.max(0, Math.min(100, value)) + "%";
       });
+      if (previousStatus !== data.status) {
+        if (activeStatuses.indexOf(previousStatus) !== -1 && activeStatuses.indexOf(data.status) === -1 && terminalMessages[data.status] && window.poopakToast) {
+          window.poopakToast(terminalMessages[data.status][0], terminalMessages[data.status][1]);
+        }
+        previousStatus = data.status;
+      }
       updatePill(data.status);
       renderLog(data.log);
       renderRecent(data.recent_jobs);

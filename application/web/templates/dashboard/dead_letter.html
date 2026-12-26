@@ -1,0 +1,145 @@
+{% extends "admin_base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Dead letter — Poopak Admin{% endblock %}
+{% block page_title %}Dead letter{% endblock %}
+{% block page_subtitle %}Failed pages and hosts that went down mid-crawl{% endblock %}
+{% block content %}
+<div class="page-title-row">
+  <div>
+    <span class="eyebrow"><span class="eyebrow__dot"></span> Operations</span>
+    <h1>Dead letter</h1>
+    <p>Pages that failed after retries, and queued pages skipped when their onion host was declared down. Retrying a batch re-queues every failed, skipped or cancelled job, resets its down hosts and resumes the crawl.</p>
+  </div>
+  <div class="page-title-row__actions">
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.dead_letter') }}">{{ ui.icon('restart') }} Refresh</a>
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.jobs') }}">{{ ui.icon('terminal') }} Crawl jobs</a>
+  </div>
+</div>
+
+<div class="admin-grid admin-grid--sidebar">
+  <div class="stack">
+    <section class="panel">
+      <div class="panel__head">
+        <div>
+          <span class="eyebrow">Inbox</span>
+          <h3>Dead-letter jobs</h3>
+          {% if batch_filter %}<p>Filtered to batch <code class="mono-sm">{{ batch_filter }}</code> · <a class="link" href="{{ url_for('dashboard.dead_letter') }}">clear filter</a></p>{% endif %}
+        </div>
+        <span class="mono-label">{{ total }} total · {{ rows|length }} shown</span>
+      </div>
+      {% if rows %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>URL</th><th>Batch</th><th>Status</th><th>Error / reason</th><th>Attempts</th><th>Finished</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+            <tr>
+              <td>
+                <code class="mono-url">{{ row.url }}</code>
+                {% if row.depth is defined %}<div class="muted" style="font-size: 12px;">depth {{ row.depth }}</div>{% endif %}
+              </td>
+              <td>
+                {% if row.batch_id_str %}
+                <a class="link" href="{{ url_for('dashboard.job_detail', batch_id=row.batch_id_str) }}">{{ row.batch_label }}</a>
+                {% else %}
+                <span class="muted">—</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if row.status == 'failed' %}<span class="status-pill status-pill--danger"><span class="status-dot"></span>failed</span>
+                {% elif row.status == 'skipped' %}<span class="status-pill status-pill--warn"><span class="status-dot"></span>skipped</span>
+                {% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>{{ row.status }}</span>{% endif %}
+              </td>
+              <td style="max-width: 320px; overflow-wrap: anywhere; font-size: 12.5px;">{{ row.error or row.reason or '—' }}</td>
+              <td class="mono-sm">
+                {{ row.attempts|default(0) }}
+                {% if row.dead_letter_attempts %}<div class="muted" style="font-size: 11px;">dead-letter ×{{ row.dead_letter_attempts }}</div>{% endif %}
+              </td>
+              <td class="mono-sm">{{ row.finished_at|datetimeformat if row.finished_at else '—' }}</td>
+              <td>
+                {% if row.batch_id_str %}
+                <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.job_detail', batch_id=row.batch_id_str) }}">{{ ui.icon('eye') }} Watcher</a>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if pagination.pages > 1 %}
+      <nav class="pager" aria-label="Pagination">
+        {% if pagination.has_prev %}
+        <a class="pager__btn" href="{{ url_for('dashboard.dead_letter', page=pagination.prev_page) }}{% if batch_filter %}&batch={{ batch_filter }}{% endif %}">{{ ui.icon('chevron-left') }} Prev</a>
+        {% else %}<span class="pager__btn is-disabled">{{ ui.icon('chevron-left') }} Prev</span>{% endif %}
+        <div class="pager__pages">
+          {% for page in pagination.iter_pages() %}
+            {% if page %}
+              {% if page == pagination.page %}
+              <span class="pager__page is-current" aria-current="page">{{ page }}</span>
+              {% else %}
+              <a class="pager__page" href="{{ url_for('dashboard.dead_letter', page=page) }}{% if batch_filter %}&batch={{ batch_filter }}{% endif %}">{{ page }}</a>
+              {% endif %}
+            {% else %}
+            <span class="pager__ellipsis">…</span>
+            {% endif %}
+          {% endfor %}
+        </div>
+        {% if pagination.has_next %}
+        <a class="pager__btn" href="{{ url_for('dashboard.dead_letter', page=pagination.next_page) }}{% if batch_filter %}&batch={{ batch_filter }}{% endif %}">Next {{ ui.icon('chevron-right') }}</a>
+        {% else %}<span class="pager__btn is-disabled">Next {{ ui.icon('chevron-right') }}</span>{% endif %}
+      </nav>
+      {% endif %}
+      {% else %}
+      <div class="empty-state" style="padding: 28px 0; text-align: center;">
+        <p class="muted" style="font-size: 13px;">No dead-letter jobs{% if batch_filter %} in this batch{% endif %}. Failures and skipped-down hosts will appear here during crawls.</p>
+      </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside class="side-stack">
+    <section class="panel">
+      <div class="panel__head">
+        <div>
+          <span class="eyebrow">By batch</span>
+          <h3>Affected batches</h3>
+        </div>
+        <span class="mono-label">{{ batches|length }} shown</span>
+      </div>
+      {% if batches %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Batch</th><th>Dead</th><th>Action</th></tr></thead>
+          <tbody>
+            {% for b in batches %}
+            <tr>
+              <td>
+                {% if b.batch_id_str %}
+                <a class="doc-cell__title" href="{{ url_for('dashboard.job_detail', batch_id=b.batch_id_str) }}">{{ b.batch_label }}</a>
+                <span class="doc-cell__url">{{ b.failed }} failed · {{ b.skipped }} skipped</span>
+                {% else %}<span class="muted">—</span>{% endif %}
+              </td>
+              <td class="mono-sm">{{ b.count }}</td>
+              <td>
+                {% if b.batch_id_str %}
+                <form method="POST" action="{{ url_for('dashboard.job_action', batch_id=b.batch_id_str, action='retry') }}" style="display: inline;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button class="btn btn--ghost btn--sm" type="submit">{{ ui.icon('restart') }} Retry batch</button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="muted" style="font-size: 12px; margin-top: 10px;">Retry works on finished batches. For a running batch, failed pages stay in the dead-letter list until the batch finishes and you run a retry.</p>
+      {% else %}
+      <p class="muted" style="font-size: 13px;">No dead-letter jobs yet.</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

@@ -26,8 +26,11 @@ from . import api_bp
 logger = logging.getLogger(__name__)
 
 
-def _error(status: int, code: str, message: str):
-    return jsonify({"error": {"code": code, "message": message}}), status
+def _error(status: int, code: str, message: str, headers=None):
+    response = jsonify({"error": {"code": code, "message": message}})
+    for name, value in (headers or {}).items():
+        response.headers[name] = value
+    return response, status
 
 
 def require_scope(scope: str):
@@ -39,10 +42,10 @@ def require_scope(scope: str):
             header = request.headers.get("Authorization", "")
             parts = header.split(None, 1)
             if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
-                return _error(401, "missing_token", "Send Authorization: Bearer <token>")
+                return _error(401, "missing_token", "Send Authorization: Bearer <token>", headers={"WWW-Authenticate": "Bearer"})
             token = current_app.api_token_service.authenticate(parts[1].strip())
             if token is None:
-                return _error(401, "invalid_token", "Token is invalid, expired or revoked")
+                return _error(401, "invalid_token", "Token is invalid, expired or revoked", headers={"WWW-Authenticate": "Bearer"})
             if scope not in (token.get("scopes") or []):
                 return _error(403, "insufficient_scope", f"Token lacks the '{scope}' scope")
             g.api_token = token

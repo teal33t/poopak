@@ -65,6 +65,8 @@ services:
     image: poopak-torpool:local
     build:
       context: ./torpool
+    environment:
+      - TOR_CONTROL_PASSWORD=${TOR_CONTROL_PASSWORD:-${REDIS_PASSWORD:-changeme123}}
     # The base `internal` network has no gateway; Tor needs egress to reach
     # the Tor network, so it also joins the bridge network.
     networks:
@@ -78,6 +80,9 @@ services:
     mem_limit: 512m
     environment:
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://poopak.teal33t.space}
+      - TOR_CONTROL_HOST=torpool
+      - TOR_CONTROL_PORT=9051
+      - TOR_CONTROL_PASSWORD=${TOR_CONTROL_PASSWORD:-${REDIS_PASSWORD:-changeme123}}
       - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
       - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN:-}
       - ALERT_TELEGRAM_CHAT_ID=${ALERT_TELEGRAM_CHAT_ID:-}
@@ -88,9 +93,9 @@ services:
   crawler-worker:
     volumes:
       - app_files:/application/files
-    # The batch runner parses pages in worker threads, so it needs more room
-    # than the legacy single-page crawler did.
-    mem_limit: 640m
+    # The batch runner parses pages in worker threads and may launch headless
+    # Chromium for JS-rendered onions / archives.
+    mem_limit: 1024m
     environment:
       # Slice length, stale-slice recovery and the disk guard are tunable per
       # host; see application/config/__init__.py for the defaults.
@@ -98,6 +103,10 @@ services:
       - STALE_SLICE_SECONDS=${STALE_SLICE_SECONDS:-600}
       - DISK_MIN_FREE_GB=${DISK_MIN_FREE_GB:-2}
       - DISK_SCREENSHOT_MIN_FREE_GB=${DISK_SCREENSHOT_MIN_FREE_GB:-4}
+      - PLAYWRIGHT_ENABLED=${PLAYWRIGHT_ENABLED:-true}
+      - TOR_CONTROL_HOST=torpool
+      - TOR_CONTROL_PORT=9051
+      - TOR_CONTROL_PASSWORD=${TOR_CONTROL_PASSWORD:-${REDIS_PASSWORD:-changeme123}}
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://poopak.teal33t.space}
       - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
       - ALERT_TELEGRAM_BOT_TOKEN=${ALERT_TELEGRAM_BOT_TOKEN:-}

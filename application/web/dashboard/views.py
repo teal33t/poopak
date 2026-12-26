@@ -155,6 +155,30 @@ def hs_directory(page_number: int = 1, crawler_service: CrawlerService = None, s
         return render_template("dashboard/hs_directory.html", search_form=search_form, all_count=0), HTTP_SERVER_ERROR
 
 
+@dashboardbp.route("/hs/<document_id>/archive", methods=["POST"])
+@login_required
+def archive_document(document_id: str) -> Response:
+    """Queue a full-page archive capture (DOM + PNG + PDF) for a document."""
+    from application.crawler.archive_service import enqueue_archive
+
+    try:
+        queued = enqueue_archive(
+            document_id,
+            current_app.db_connection.get_database(),
+            current_app.queue_factory,
+            current_app.settings,
+        )
+    except Exception as exc:
+        logger.exception(f"Could not queue archive for document {document_id}: {exc}")
+        flash("Could not queue the archive capture.", "error")
+    else:
+        if queued:
+            flash("Full archive capture queued — reload this page to see the files.", "success")
+        else:
+            flash("Document not found.", "error")
+    return redirect(url_for("dashboard.hs_view", document_id=document_id))
+
+
 @dashboardbp.route("/hs/detect_exif/<document_id>", methods=["GET", "POST"])
 @login_required
 def detect_exif_data(document_id: str) -> Response:
@@ -218,6 +242,78 @@ def statistics() -> str:
     )
 
 
+def _format_duration(seconds: Optional[int]) -> str:
+    if seconds is None:
+        return "—"
+    seconds = max(0, int(seconds))
+    days, rem = divmod(seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes = rem // 60
+    if days:
+        return f"{days}d {hours}h {minutes}m"
+    if hours:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m"
+
+
+def _format_bytes(value: Optional[int]) -> str:
+    if value is None:
+        return "—"
+    value = float(value)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
+        value /= 1024
+    return "—"
+
+
+def _tor_section(settings: Settings) -> Dict[str, Any]:
+    """Runtime section with live Tor pool stats from the control port."""
+    from application.services.tor_stats_service import TorStatsService
+
+    snapshot = TorStatsService(settings).snapshot()
+    host = f"{snapshot.get('host', 'torpool')}:{snapshot.get('port', 9051)}"
+    if not snapshot.get("available"):
+        return {
+            "title": "Tor pool (live)",
+            "eyebrow": "Control port",
+            "icon": "globe",
+            "items": [
+                ("Control port", host),
+                ("Status", f"Unavailable — {snapshot.get('error', 'control port did not answer')}"),
+            ],
+        }
+    circuits = snapshot.get("circuits") or {}
+    streams = snapshot.get("streams") or {}
+    purposes = circuits.get("purposes") or {}
+    purpose_text = ", ".join(f"{name} {count}" for name, count in sorted(purposes.items(), key=lambda item: (-item[1], item[0]))[:6]) or "—"
+    statuses = circuits.get("statuses") or {}
+    status_text = ", ".join(f"{name} {count}" for name, count in sorted(statuses.items(), key=lambda item: (-item[1], item[0]))[:6]) or "—"
+    return {
+        "title": "Tor pool (live)",
+        "eyebrow": "Control port",
+        "icon": "globe",
+        "items": [
+            ("Control port", host),
+            ("Tor version", snapshot.get("version") or "—"),
+            ("Uptime", _format_duration(snapshot.get("uptime"))),
+            (
+                "Traffic",
+                f"↓ {_format_bytes(snapshot.get('traffic_read'))} · ↑ {_format_bytes(snapshot.get('traffic_written'))}",
+            ),
+            (
+                "Circuits",
+                f"{circuits.get('total', 0)} open · {circuits.get('built', 0)} built · {purpose_text}",
+            ),
+            ("Circuit states", status_text or "—"),
+            (
+                "Streams",
+                f"{streams.get('total', 0)} total · {streams.get('succeeded', 0)} succeeded",
+            ),
+        ],
+    }
+
+
 @dashboardbp.route("/settings", methods=["GET", "POST"])
 @login_required
 @inject_services("settings")
@@ -264,8 +360,11 @@ def settings(settings: Settings = None) -> str:
                 ("Screenshot dir", settings.SCREENSHOT_UPLOAD_DIR),
                 ("Seed upload dir", settings.SEED_UPLOAD_DIR),
                 ("EXIF dir", settings.EXIF_PATH),
+                ("Archive dir", settings.ARCHIVE_UPLOAD_DIR),
+                ("Playwright rendering", "Enabled" if settings.PLAYWRIGHT_ENABLED else "Disabled"),
             ],
         },
+        _tor_section(settings),
     ]
 
     policy_items = [

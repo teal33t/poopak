@@ -35,6 +35,7 @@ from application.config.constants import (
     QUEUE_BATCH_HIGH,
 )
 from application.crawler.batch_events import BatchEvents, RedisLogHandler
+from application.crawler.browser_render import RenderUnavailable, render_page, should_render_page, shutdown_browser
 from application.crawler.curl import FetchResult, fetch
 from application.crawler.data_storage import DataStorage
 from application.crawler.html_extractors import Extractor
@@ -63,6 +64,7 @@ from application.repositories.crawl_job_repository import (
 from application.repositories.edge_repository import EdgeRepository
 from application.repositories.seed_batch_repository import SeedBatchRepository, to_object_id
 from application.services.alert_service import notify_batch
+from application.services.enrichment_service import enrichment_from_fields
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +84,8 @@ STUB_CONTENT_FIELDS = {
     "pgp": [],
     "capture_id": None,
     "content_hash": None,
+    "enrichment": None,
+    "render_engine": None,
 }
 TEXT_ONLY_BODY_CHARS = 200000
 
@@ -161,17 +165,21 @@ def extract_page(result: FetchResult, policy: CrawlPolicy) -> Optional[Dict[str,
         extractor = Extractor(base_url=result.final_url, html=result.html)
         body = extractor.get_body() or ""
         links = extractor.get_links()[: max(policy.max_links_per_page, MAX_LINKS_PER_PAGE_DOC)]
+        emails = extractor.get_emails()
+        addresses = extractor.get_addresses()
+        pgp = extractor.get_pgps()
         return {
             "html": result.html,
             "body": body,
             "title": extractor.get_title(),
             "links": links,
             "images": extractor.get_img_links()[:100],
-            "emails": extractor.get_emails(),
-            "addresses": extractor.get_addresses(),
-            "pgp": extractor.get_pgps(),
+            "emails": emails,
+            "addresses": addresses,
+            "pgp": pgp,
             "onion_hosts": extractor.get_onion_hosts(),
             "content_hash": _hash_text(body or result.html),
+            "enrichment": enrichment_from_fields(emails, addresses, pgp, links, body),
         }
     text = " ".join(result.html.split())[:TEXT_ONLY_BODY_CHARS]
     return {
@@ -185,6 +193,7 @@ def extract_page(result: FetchResult, policy: CrawlPolicy) -> Optional[Dict[str,
         "pgp": [],
         "onion_hosts": extract_onion_hosts(result.html),
         "content_hash": _hash_text(text),
+        "enrichment": enrichment_from_fields([], {}, [], [], text),
     }
 
 
@@ -193,7 +202,19 @@ def _content_fields(extracted: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         return {}
     return {
         key: extracted.get(key)
-        for key in ("html", "body", "title", "links", "images", "emails", "addresses", "pgp", "content_hash")
+        for key in (
+            "html",
+            "body",
+            "title",
+            "links",
+            "images",
+            "emails",
+            "addresses",
+            "pgp",
+            "content_hash",
+            "enrichment",
+            "render_engine",
+        )
     }
 
 
@@ -687,6 +708,33 @@ def _maybe_screenshot(ctx: _SliceContext, job: Dict[str, Any], result: FetchResu
     ctx.screenshots.submit(result.final_url, document_id)
 
 
+def _maybe_render_page(ctx: _SliceContext, result: FetchResult, policy: CrawlPolicy) -> Optional[str]:
+    """
+    Render a JS-dependent page with Chromium (Splash fallback).
+
+    Returns the engine that produced the HTML, or None when rendering failed
+    and the static HTML should be kept.
+    """
+    try:
+        rendered = render_page(
+            result.final_url,
+            settings=ctx.settings,
+            timeout=policy.request_timeout,
+            screenshot=False,
+            pdf=False,
+        )
+    except RenderUnavailable as exc:
+        logger.warning(f"JS render unavailable for {result.final_url}: {exc}")
+        return None
+    except Exception as exc:
+        logger.warning(f"JS render failed for {result.final_url}: {exc}")
+        return None
+    if not rendered.html:
+        return None
+    result.html = rendered.html
+    return rendered.engine
+
+
 class _SliceRunner:
     """Claims, fetches and stores pages for one slice of a batch."""
 
@@ -771,6 +819,21 @@ class _SliceRunner:
             extracted = extract_page(result, policy)
             if not policy.record_clearnet and extracted and extracted.get("links"):
                 extracted["links"] = [link for link in extracted["links"] if link.get("is_onion")]
+            if (
+                policy.js_render != "off"
+                and extracted
+                and extracted.get("html")
+                and 200 <= result.status < 400
+                and should_render_page(policy.js_render, extracted.get("html") or "", extracted.get("body") or "")
+            ):
+                render_engine = _maybe_render_page(ctx, result, policy)
+                if render_engine:
+                    extracted = extract_page(result, policy) or extracted
+                    if not policy.record_clearnet and extracted.get("links"):
+                        extracted["links"] = [link for link in extracted["links"] if link.get("is_onion")]
+                    extracted["render_engine"] = render_engine
+                    ctx.count("pages_rendered")
+                    ctx.publish("page.rendered", url=url, engine=render_engine, depth=int(job.get("depth") or 0))
             content = _content_fields(extracted)
             now = datetime.utcnow()
             first_disc = _first_discovered(job, ctx.batch_id_str, now)
@@ -918,10 +981,13 @@ class _SliceRunner:
             logger.exception(f"Page job crashed for {url}: {exc}")
             ctx.count("pages_failed")
             try:
+                existing_job = ctx.jobs.find_by_id(job_id) or {}
                 ctx.jobs.finish(
                     job_id,
                     JOB_FAILED,
                     error=f"{type(exc).__name__}: {exc}"[:500],
+                    dead_letter=True,
+                    dead_letter_attempts=int(existing_job.get("dead_letter_attempts") or 0) + 1,
                     total_ms=int((time.monotonic() - started) * 1000),
                 )
             except Exception:
@@ -961,6 +1027,8 @@ class _SliceRunner:
             error=(result.error or "fetch failed")[:500],
             http_status=HTTP_SERVICE_UNAVAILABLE,
             document_id=document_id,
+            dead_letter=True,
+            dead_letter_attempts=int(job.get("dead_letter_attempts") or 0) + 1,
             fetch_ms=result.fetch_ms,
             total_ms=int((time.monotonic() - started) * 1000),
         )
@@ -1305,6 +1373,10 @@ def run_batch_slice(batch_id: str, token: str) -> None:
         try:
             ctx.screenshots.close(timeout=5)
             ctx.flush_stats(force=True)
+        except Exception:
+            pass
+        try:
+            shutdown_browser(timeout=5)
         except Exception:
             pass
         if log_handler_attached:

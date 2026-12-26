@@ -6,7 +6,8 @@ Filters are carried as URL query parameters: ``status`` (alive), ``label``,
 """
 
 import re
-from typing import Any, Dict, Mapping
+from datetime import datetime, timedelta
+from typing import Any, Dict, Mapping, Optional
 
 from urllib.parse import urlencode
 
@@ -92,3 +93,18 @@ def safe_next_url(value: Any, fallback: str) -> str:
     if "\\" in candidate or any(ord(char) < 32 for char in candidate):
         return fallback
     return candidate
+
+def mongo_filter(filters: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """Translate search filters into a MongoDB query fragment (None when empty)."""
+    clauses: Dict[str, Any] = {}
+    if filters.get("status") == "alive":
+        clauses["status"] = 200
+    if filters.get("label"):
+        clauses["labels"] = filters["label"]
+    if filters.get("batch"):
+        clauses["seed_batch_id"] = filters["batch"]
+    if filters.get("depth_max") is not None:
+        clauses["depth"] = {"$lte": int(filters["depth_max"]), "$gte": 0}
+    if filters.get("since_days"):
+        clauses["seen_time"] = {"$gte": datetime.utcnow() - timedelta(days=int(filters["since_days"]))}
+    return clauses or None
