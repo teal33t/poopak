@@ -5,14 +5,34 @@ This module provides an abstract base class for all repositories,
 defining common CRUD operations interface.
 """
 
+import hashlib
 import logging
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
+from bson import ObjectId
 from pymongo.collection import Collection
 from pymongo.database import Database
 
 logger = logging.getLogger(__name__)
+
+
+def deterministic_id(*parts: Any) -> ObjectId:
+    """
+    Build a stable ObjectId from the given parts.
+
+    Used as ``_id`` for inserts that must be idempotent (per-URL crawl jobs and
+    provenance edges): re-inserting the same parts hits the duplicate key and is
+    silently ignored instead of creating a second record.
+
+    Args:
+        *parts: Values identifying the record
+
+    Returns:
+        Deterministic ObjectId
+    """
+    digest = hashlib.md5("|".join(str(part) for part in parts).encode("utf-8")).hexdigest()
+    return ObjectId(digest[:24])
 
 
 class BaseRepository(ABC):

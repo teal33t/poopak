@@ -113,6 +113,12 @@ class ElasticsearchService:
                         "seen_time": {"type": "date"},
                         "emails": {"type": "keyword"},
                         "capture_id": {"type": "keyword"},
+                        "onion_host": {"type": "keyword"},
+                        "final_url": {"type": "keyword"},
+                        "depth": {"type": "integer"},
+                        "seed_batch_id": {"type": "keyword"},
+                        "labels": {"type": "keyword"},
+                        "crawl_status": {"type": "keyword"},
                     }
                 }
             }
@@ -153,6 +159,12 @@ class ElasticsearchService:
             "seen_time",
             "emails",
             "capture_id",
+            "onion_host",
+            "final_url",
+            "depth",
+            "seed_batch_id",
+            "labels",
+            "crawl_status",
         ]
 
         for field in fields_to_index:

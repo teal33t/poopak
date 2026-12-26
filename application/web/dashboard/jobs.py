@@ -1,0 +1,230 @@
+"""
+Seed Studio and crawl job watcher routes.
+
+``/dashboard/seeds`` classifies a seed list before anything is queued and then
+starts the batch. ``/dashboard/jobs`` lists batches and ``/dashboard/jobs/<id>``
+is the live watcher: progress, log tail, depth histogram, hosts and per-page
+outcomes, refreshed by polling ``/status``.
+"""
+
+import json
+import logging
+import os
+import time
+from typing import Any, Dict, Optional
+
+from flask import Response, abort, current_app, flash, jsonify, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
+from werkzeug.utils import secure_filename
+
+from application.config.constants import MAX_SEEDS_PER_BATCH
+from application.crawler.url_policy import CrawlPolicy, POLICY_PRESETS
+from application.services.job_service import JobService
+from application.services.seed_service import SeedService
+from application.utils.exceptions import ValidationError
+from application.web.decorators import inject_services
+from application.web.search.forms import SearchForm
+
+from . import dashboardbp
+from .forms import RequeueForm, SeedStudioForm
+
+logger = logging.getLogger(__name__)
+
+MAX_SEED_FILE_BYTES = 4 * 1024 * 1024
+MAX_SEED_TEXT_BYTES = 8 * 1024 * 1024
+
+
+def _read_seed_file(settings, filename: str) -> Optional[str]:
+    """Read a previously stored seed file by basename (no path traversal)."""
+    base = os.path.basename(filename or "")
+    if not base:
+        return None
+    path = os.path.join(settings.SEED_UPLOAD_DIR, base)
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            return handle.read(MAX_SEED_FILE_BYTES)
+    except OSError as exc:
+        logger.warning(f"Could not read stored seed file {base}: {exc}")
+        return None
+
+
+@dashboardbp.route("/seeds", methods=["GET", "POST"])
+@login_required
+@inject_services("seed_service", "job_service", "settings")
+def seeds(seed_service: SeedService = None, job_service: JobService = None, settings=None) -> Any:
+    """Seed Studio: classify, preview and commit a seed list."""
+    search_form = SearchForm(request.form)
+    form = SeedStudioForm()
+    preview: Optional[Dict[str, Any]] = None
+    policy: Optional[CrawlPolicy] = None
+
+    if request.method == "POST":
+        if form.validate_on_submit():
+            text = form.urls.data or ""
+            stored_name = form.stored_file.data or None
+            if form.seed_file.data and getattr(form.seed_file.data, "filename", ""):
+                upload = form.seed_file.data
+                content = upload.read(MAX_SEED_FILE_BYTES + 1)
+                if len(content) > MAX_SEED_FILE_BYTES:
+                    flash("Seed file is larger than 4 MB.", "error")
+                else:
+                    decoded = content.decode("utf-8", errors="replace")
+                    if decoded:
+                        text = (text + "\n" + decoded) if text else decoded
+                    try:
+                        safe_name = secure_filename(upload.filename or "seeds.txt") or "seeds.txt"
+                        stored_name = f"{int(time.time())}-{safe_name}"
+                        with open(os.path.join(settings.SEED_UPLOAD_DIR, stored_name), "wb") as handle:
+                            handle.write(content)
+                    except OSError as exc:
+                        logger.warning(f"Could not store uploaded seed file: {exc}")
+                        stored_name = None
+            elif stored_name:
+                stored_text = _read_seed_file(settings, stored_name)
+                if stored_text:
+                    text = (text + "\n" + stored_text) if text else stored_text
+
+            policy = form.policy()
+            errors = policy.validate()
+            if errors:
+                flash("Invalid crawl policy: " + "; ".join(errors), "error")
+                policy = None
+            elif not text.strip():
+                flash("Paste onion URLs or choose a seed file first.", "warning")
+            elif len(text) > MAX_SEED_TEXT_BYTES:
+                flash("Seed input is larger than 8 MB — split it into several batches.", "error")
+            elif form.preview.data:
+                try:
+                    preview = seed_service.preview(text)
+                except Exception as exc:
+                    logger.exception(f"Seed preview failed: {exc}")
+                    flash("Could not classify the seed list.", "error")
+            elif form.commit.data:
+                try:
+                    excluded = json.loads(form.excluded.data or "[]")
+                except (TypeError, ValueError):
+                    excluded = []
+                if not isinstance(excluded, list):
+                    excluded = []
+                try:
+                    batch_id = seed_service.commit(
+                        text,
+                        label=form.label.data or "",
+                        labels=form.labels.data or "",
+                        policy=policy,
+                        preset=form.preset.data or "coverage",
+                        source="studio",
+                        submitted_by=current_user.get_id() or "admin",
+                        excluded_urls=[str(item) for item in excluded],
+                        source_file=stored_name,
+                    )
+                except ValidationError as exc:
+                    flash(str(exc), "danger")
+                except Exception as exc:
+                    logger.exception(f"Seed commit failed: {exc}")
+                    flash("An error occurred while queueing the batch.", "error")
+                else:
+                    flash("Seed batch queued.", "success")
+                    return redirect(url_for("dashboard.job_detail", batch_id=batch_id))
+        else:
+            messages = [message for errors in form.errors.values() for message in errors]
+            if messages:
+                flash("; ".join(messages), "error")
+
+    active_batches = [batch for batch in job_service.list_batches(limit=8) if batch["status"] in ("queued", "running", "paused")]
+    return render_template(
+        "dashboard/seeds.html",
+        form=form,
+        preview=preview,
+        policy=policy,
+        policy_presets=json.dumps(POLICY_PRESETS),
+        active_batches=active_batches,
+        max_seeds=MAX_SEEDS_PER_BATCH,
+        search_form=search_form,
+    )
+
+
+@dashboardbp.route("/jobs")
+@login_required
+@inject_services("job_service")
+def jobs(job_service: JobService = None) -> Any:
+    """List crawl batches, newest first."""
+    job_service.reconcile_if_due()
+    search_form = SearchForm(request.form)
+    batches = job_service.list_batches(limit=50)
+    active = [batch for batch in batches if batch["status"] in ("queued", "running", "paused")]
+    return render_template("dashboard/jobs.html", batches=batches, active_count=len(active), search_form=search_form)
+
+
+@dashboardbp.route("/jobs/<batch_id>")
+@login_required
+@inject_services("job_service")
+def job_detail(batch_id: str, job_service: JobService = None) -> Any:
+    """Live watcher for one crawl batch."""
+    job_service.reconcile_if_due()
+    snapshot = job_service.snapshot(batch_id)
+    if snapshot is None:
+        flash("Crawl batch not found.", "error")
+        return redirect(url_for("dashboard.jobs"))
+    policy = snapshot["policy"]
+    requeue_form = RequeueForm()
+    requeue_form.target_depth.data = "unlimited" if policy.get("target_depth") is None else str(policy.get("target_depth"))
+    requeue_form.max_pages_per_host.data = policy.get("max_pages_per_host")
+    requeue_form.max_pages_per_batch.data = policy.get("max_pages_per_batch")
+    requeue_form.max_duration_hours.data = policy.get("max_duration_hours")
+    return render_template(
+        "dashboard/job_detail.html",
+        snap=snapshot,
+        batch_id=batch_id,
+        requeue_form=requeue_form,
+        search_form=SearchForm(request.form),
+    )
+
+
+@dashboardbp.route("/jobs/<batch_id>/status")
+@login_required
+@inject_services("job_service")
+def job_status(batch_id: str, job_service: JobService = None) -> Response:
+    """JSON snapshot polled by the watcher."""
+    job_service.reconcile_if_due()
+    snapshot = job_service.snapshot(batch_id)
+    if snapshot is None:
+        return jsonify({"error": "not_found"}), 404
+    response = jsonify(snapshot)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@dashboardbp.route("/jobs/<batch_id>/<action>", methods=["POST"])
+@login_required
+@inject_services("job_service")
+def job_action(batch_id: str, action: str, job_service: JobService = None) -> Any:
+    """Control a batch: pause, resume, cancel, retry or requeue."""
+    if action == "pause":
+        ok, message = job_service.pause(batch_id)
+    elif action == "resume":
+        ok, message = job_service.resume(batch_id)
+    elif action == "cancel":
+        ok, message = job_service.cancel(batch_id)
+    elif action == "retry":
+        ok, message = job_service.retry(batch_id)
+    elif action == "requeue":
+        form = RequeueForm()
+        if not form.validate_on_submit():
+            flash("Invalid requeue form.", "error")
+            return redirect(url_for("dashboard.job_detail", batch_id=batch_id))
+        depth = form.target_depth.data
+        overrides = {
+            "target_depth": None if depth == "unlimited" else int(depth),
+            "max_pages_per_host": form.max_pages_per_host.data,
+            "max_pages_per_batch": form.max_pages_per_batch.data,
+            "max_duration_hours": form.max_duration_hours.data,
+        }
+        ok, message = job_service.requeue(batch_id, overrides, submitted_by=current_user.get_id() or "admin")
+        if ok:
+            flash("Requeued as a new batch; history of this batch is preserved.", "success")
+            return redirect(url_for("dashboard.job_detail", batch_id=message))
+    else:
+        abort(404)
+    flash(message, "success" if ok else "danger")
+    return redirect(url_for("dashboard.job_detail", batch_id=batch_id))

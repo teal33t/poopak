@@ -92,6 +92,128 @@
   </section>
 </div>
 
+{% set prov = provenance|default({}, true) %}
+{% set prov_batch = prov.batch %}
+{% set prov_first = prov.first|default({}, true) %}
+{% set prov_parent = prov.parent %}
+{% set prov_inbound = prov.inbound|default([], true) %}
+<section class="panel" style="margin-bottom: 16px;">
+  <div class="panel__head">
+    <div>
+      <span class="eyebrow">Provenance</span>
+      <h3>How this onion was discovered</h3>
+      <p>Every page is traceable to its seed batch, its parent page and the anchor text that led to it.</p>
+    </div>
+    {% if prov_batch %}
+    <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.job_detail', batch_id=prov_batch._id|string) }}">{{ ui.icon('terminal') }} Watch batch</a>
+    {% endif %}
+  </div>
+  <dl class="definition-grid">
+    <div class="definition-item">
+      <dt>Seed batch</dt>
+      <dd>
+        {% if prov_batch %}
+        <a class="link" href="{{ url_for('dashboard.job_detail', batch_id=prov_batch._id|string) }}">{{ prov_batch.label or prov_batch._id|string }}</a>
+        {% elif item.seed_batch_id %}
+        <code class="mono-sm">{{ item.seed_batch_id }}</code>
+        {% else %}
+        <span class="muted">Legacy capture (before provenance)</span>
+        {% endif %}
+      </dd>
+    </div>
+    <div class="definition-item">
+      <dt>Depth</dt>
+      <dd>{% if item.depth is defined and item.depth is not none %}{{ item.depth }}{% else %}<span class="muted">—</span>{% endif %}</dd>
+    </div>
+    <div class="definition-item">
+      <dt>Discovered via</dt>
+      <dd>{{ prov_first.type|default('direct fetch') }}</dd>
+    </div>
+    <div class="definition-item">
+      <dt>Anchor text</dt>
+      <dd>{% if prov_first.anchor_text %}{{ prov_first.anchor_text }}{% else %}<span class="muted">—</span>{% endif %}</dd>
+    </div>
+    <div class="definition-item definition-item--wide">
+      <dt>Parent page</dt>
+      <dd>
+        {% if prov_parent %}
+        <a class="link" href="{{ url_for('dashboard.hs_view', document_id=prov_parent._id|string) }}">{{ prov_parent.url }}</a>
+        {% elif prov_first.parent_url %}
+        <span class="mono-url">{{ prov_first.parent_url }}</span>
+        {% elif item.parent %}
+        <a class="link" href="{{ url_for('dashboard.hs_view', document_id=item.parent|string) }}">{{ item.parent|string }}</a>
+        {% else %}
+        <span class="muted">Seed — no parent page</span>
+        {% endif %}
+      </dd>
+    </div>
+    <div class="definition-item">
+      <dt>Tags</dt>
+      <dd>{% if item.labels %}{% for tag in item.labels %}<span class="chip">{{ tag }}</span>{% endfor %}{% else %}<span class="muted">—</span>{% endif %}</dd>
+    </div>
+    <div class="definition-item">
+      <dt>Content hash</dt>
+      <dd>{% if item.content_hash %}<code class="mono-sm">{{ item.content_hash }}</code>{% else %}<span class="muted">—</span>{% endif %}</dd>
+    </div>
+    <div class="definition-item">
+      <dt>Last crawled</dt>
+      <dd>{% if item.last_crawled_at %}{{ item.last_crawled_at|datetimeformat }}{% else %}{{ item.seen_time|datetimeformat if item.seen_time else '—' }}{% endif %}</dd>
+    </div>
+    <div class="definition-item">
+      <dt>Crawl status</dt>
+      <dd>{{ item.crawl_status|default('—') }}{% if item.fetch_ms %} · {{ item.fetch_ms }} ms{% endif %}</dd>
+    </div>
+    {% if item.final_url and item.final_url != item.url %}
+    <div class="definition-item definition-item--wide">
+      <dt>Final URL</dt>
+      <dd><span class="mono-url">{{ item.final_url }}</span>{% if item.redirect_error %} <span class="status-pill status-pill--warn"><span class="status-dot"></span>{{ item.redirect_error }}</span>{% endif %}</dd>
+    </div>
+    {% endif %}
+    {% if item.redirect_chain %}
+    <div class="definition-item definition-item--wide">
+      <dt>Redirect chain</dt>
+      <dd class="chip-row">
+        {% for hop in item.redirect_chain %}
+        <span class="tag-token">{{ hop.status }} → {{ hop.location }}</span>
+        {% endfor %}
+        {% if item.redirect_error %}<span class="status-pill status-pill--warn"><span class="status-dot"></span>{{ item.redirect_error }}</span>{% endif %}
+      </dd>
+    </div>
+    {% endif %}
+    {% if item.crawl_error %}
+    <div class="definition-item definition-item--wide">
+      <dt>Fetch error</dt>
+      <dd>{{ item.crawl_error }}</dd>
+    </div>
+    {% endif %}
+  </dl>
+  {% if prov_inbound %}
+  <div class="table-wrap" style="margin-top: 12px;">
+    <table class="data-table">
+      <thead><tr><th>Found on</th><th>Anchor</th><th>Kind</th><th>Followed</th><th>Depth</th><th>Note</th></tr></thead>
+      <tbody>
+        {% for edge in prov_inbound %}
+        <tr>
+          <td>
+            {% if edge.from_document_id %}
+            <a class="mono-url" href="{{ url_for('dashboard.hs_view', document_id=edge.from_document_id|string) }}">{{ edge.from_url }}</a>
+            {% else %}
+            <span class="mono-url">{{ edge.from_url }}</span>
+            {% endif %}
+          </td>
+          <td style="font-size: 12px;">{{ edge.anchor_text or '—' }}</td>
+          <td class="mono-sm">{{ edge.kind }}</td>
+          <td>{% if edge.is_followed %}<span class="status-pill status-pill--ok"><span class="status-dot"></span>followed</span>{% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>{{ edge.reason or 'not followed' }}</span>{% endif %}</td>
+          <td class="mono-sm">{{ edge.depth }}</td>
+          <td class="muted" style="font-size: 12px;">{{ edge.reason or '' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
 <div class="stack" style="margin-bottom: 16px;">
   <section class="panel">
     <div class="panel__head">

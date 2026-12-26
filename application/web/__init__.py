@@ -22,6 +22,8 @@ from application.services.authentication_service import AuthenticationService
 from application.services.crawler_service import CrawlerService
 from application.services.detection_service import DetectionService
 from application.services.elasticsearch_service import ElasticsearchService
+from application.services.job_service import JobService, prepare_crawl_engine
+from application.services.seed_service import SeedService
 from application.services.worker_service import WorkerService
 from application.web.services.report_service import ReportService
 from application.web.services.search_service import SearchService
@@ -108,6 +110,8 @@ def create_app(config: Settings = None) -> Flask:
     crawler_service = CrawlerService(document_repository, queue_factory, config)
     detection_service = DetectionService(document_repository, queue_factory, config)
     worker_service = WorkerService(queue_factory)
+    seed_service = SeedService(database, queue_factory, config)
+    job_service = JobService(database, queue_factory, config)
     
     # Initialize web services
     search_service = SearchService(document_repository, elasticsearch_service)
@@ -122,10 +126,18 @@ def create_app(config: Settings = None) -> Flask:
     app.crawler_service = crawler_service
     app.detection_service = detection_service
     app.worker_service = worker_service
+    app.seed_service = seed_service
+    app.job_service = job_service
     app.search_service = search_service
     app.report_service = report_service
     app.elasticsearch_service = elasticsearch_service
     app.settings = config
+
+    # Crawl schema (indexes, legacy backfill) and recovery of dead batch slices.
+    try:
+        prepare_crawl_engine(config, database, queue_factory)
+    except Exception as exc:
+        logger.warning(f"Crawl engine startup preparation failed: {exc}")
 
     # Initialize Flask-Login
     login_manager = flask_login.LoginManager()
@@ -273,9 +285,10 @@ def register_filters(app: Flask) -> None:
     Args:
         app: Flask application instance
     """
-    from .filters import datetimeformat, limitbody
+    from .filters import datetimeformat, durationformat, limitbody
 
     app.jinja_env.filters["datetimeformat"] = datetimeformat
+    app.jinja_env.filters["durationformat"] = durationformat
     app.jinja_env.filters["limitbody"] = limitbody
 
 
