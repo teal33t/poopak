@@ -22,6 +22,9 @@ from werkzeug.utils import secure_filename
 
 from application.config.constants import MAX_SEEDS_PER_BATCH
 from application.crawler.url_policy import CrawlPolicy, POLICY_PRESETS
+from application.repositories.crawl_job_repository import CrawlJobRepository
+from application.repositories.seed_batch_repository import SeedBatchRepository
+from application.web.paginate import create_pagination
 from application.services.job_service import JobService
 from application.services.seed_service import SeedService
 from application.utils.exceptions import ValidationError
@@ -169,6 +172,54 @@ def export_batches(export_service=None) -> Response:
         stream_with_context(export_service.batches_csv()),
         mimetype="text/csv",
         headers={"Content-Disposition": "attachment; filename=poopak_batches.csv"},
+    )
+
+
+@dashboardbp.route("/dead-letter")
+@login_required
+def dead_letter() -> Any:
+    """Inbox of failed jobs and jobs skipped when a host was declared down."""
+    search_form = SearchForm(request.form)
+    database = current_app.db_connection.get_database()
+    jobs_repo = CrawlJobRepository(database)
+    batches_repo = SeedBatchRepository(database)
+    batch_filter = (request.args.get("batch") or "").strip() or None
+    if batch_filter and not re.fullmatch(r"[0-9a-f]{24}", batch_filter):
+        batch_filter = None
+    try:
+        page = max(1, int(request.args.get("page") or 1))
+    except (TypeError, ValueError):
+        page = 1
+    per_page = 50
+    total = jobs_repo.count_dead_letters(batch_filter)
+    pagination = create_pagination(page, per_page, total)
+    rows = jobs_repo.dead_letters(batch_filter, limit=per_page, skip=(page - 1) * per_page)
+    batch_ids = list({row.get("batch_id") for row in rows if row.get("batch_id")})
+    batch_labels = {}
+    if batch_ids:
+        for batch in database["seed_batches"].find({"_id": {"$in": batch_ids}}, {"label": 1}):
+            batch_labels[batch["_id"]] = batch.get("label") or str(batch["_id"])
+    prepared = []
+    for row in rows:
+        row = dict(row)
+        row["batch_label"] = batch_labels.get(row.get("batch_id")) or (str(row.get("batch_id")) if row.get("batch_id") else "—")
+        row["batch_id_str"] = str(row.get("batch_id")) if row.get("batch_id") else None
+        prepared.append(row)
+    batches_summary = []
+    for summary in jobs_repo.dead_letter_batches(limit=25):
+        batch = batches_repo.find_by_id(summary.get("_id")) if summary.get("_id") else None
+        summary = dict(summary)
+        summary["batch_label"] = (batch or {}).get("label") or (str(summary.get("_id")) if summary.get("_id") else "—")
+        summary["batch_id_str"] = str(summary.get("_id")) if summary.get("_id") else None
+        batches_summary.append(summary)
+    return render_template(
+        "dashboard/dead_letter.html",
+        rows=prepared,
+        total=total,
+        pagination=pagination,
+        batch_filter=batch_filter,
+        batches=batches_summary,
+        search_form=search_form,
     )
 
 

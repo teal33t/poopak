@@ -100,6 +100,7 @@ class CrawlPolicy:
     max_attempts: int = 2
     host_failure_attempts: int = 2
     screenshot_policy: str = "one_per_host"
+    js_render: str = "auto"
     recrawl_after_days: int = 30
     inherit_labels: bool = True
 
@@ -165,6 +166,8 @@ class CrawlPolicy:
             errors.append("concurrency_per_host cannot exceed concurrency_total")
         if self.screenshot_policy not in SCREENSHOT_POLICIES:
             errors.append(f"screenshot_policy must be one of {', '.join(SCREENSHOT_POLICIES)}")
+        if self.js_render not in JS_RENDER_MODES:
+            errors.append(f"js_render must be one of {', '.join(JS_RENDER_MODES)}")
         for name in ("include_regex", "exclude_regex"):
             try:
                 re.compile(getattr(self, name) or "")
@@ -177,6 +180,7 @@ class CrawlPolicy:
 # knobs, so a larger VPS only needs different policy values.
 MAX_TARGET_DEPTH = 10
 SCREENSHOT_POLICIES = ("one_per_host", "all_live", "off")
+JS_RENDER_MODES = ("auto", "always", "off")
 POLICY_PRESETS: Dict[str, Dict[str, Any]] = {
     "coverage": {},
     "max_coverage": {

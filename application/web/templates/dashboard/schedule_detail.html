@@ -65,6 +65,7 @@
       <div class="definition-item"><dt>Time budget</dt><dd>{{ pol.max_duration_hours }}h</dd></div>
       <div class="definition-item"><dt>Concurrency</dt><dd>{{ pol.concurrency_total }} fetches · {{ pol.concurrency_per_host }} per host</dd></div>
       <div class="definition-item"><dt>Screenshots</dt><dd>{{ pol.screenshot_policy }}</dd></div>
+      <div class="definition-item"><dt>JS rendering</dt><dd>{{ pol.js_render|default('auto') }}</dd></div>
       <div class="definition-item"><dt>Recrawl after</dt><dd>{{ pol.recrawl_after_days }} days</dd></div>
       <div class="definition-item"><dt>Tags inherited</dt><dd>{{ 'yes' if pol.inherit_labels else 'no' }}</dd></div>
       {% if pol.include_regex %}<div class="definition-item definition-item--wide"><dt>Include regex</dt><dd><code class="mono-url">{{ pol.include_regex }}</code></dd></div>{% endif %}
@@ -138,6 +139,7 @@
         <div class="field"><label for="per_host_delay_ms">Delay per host (ms)</label>{{ edit_form.per_host_delay_ms(class="input", id="per_host_delay_ms") }}</div>
         <div class="field"><label for="screenshot_policy">Screenshots</label>{{ edit_form.screenshot_policy(class="input", id="screenshot_policy") }}</div>
       </div>
+      <div class="field"><label for="js_render">JavaScript rendering</label>{{ edit_form.js_render(class="input", id="js_render") }}</div>
       <div class="form-row">
         <div class="field"><label for="include_regex">Include URL regex</label>{{ edit_form.include_regex(class="input input--mono", id="include_regex") }}</div>
         <div class="field"><label for="exclude_regex">Exclude URL regex</label>{{ edit_form.exclude_regex(class="input input--mono", id="exclude_regex") }}</div>

@@ -17,6 +17,65 @@
   var stored = getStoredTheme();
   if (stored === 'light' || stored === 'dark') root.setAttribute('data-theme', stored);
 
+  function dismissFlash(flash) {
+    if (!flash || flash.classList.contains('is-leaving')) return;
+    flash.classList.add('is-leaving');
+    setTimeout(function () {
+      if (flash.parentNode) flash.parentNode.removeChild(flash);
+    }, 220);
+  }
+
+  window.poopakToast = function (message, tone, options) {
+    if (!message) return null;
+    options = options || {};
+    var stack = document.querySelector('.toast-stack');
+    if (!stack) {
+      stack = document.createElement('div');
+      stack.className = 'toast-stack';
+      stack.setAttribute('aria-live', 'polite');
+      document.body.appendChild(stack);
+    }
+    var toast = document.createElement('div');
+    toast.className = 'toast toast--' + (tone || 'info');
+    toast.setAttribute('role', 'status');
+    var msg = document.createElement('span');
+    msg.className = 'toast__msg';
+    msg.textContent = String(message);
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'toast__close';
+    close.setAttribute('aria-label', 'Dismiss notification');
+    close.textContent = '×';
+    toast.appendChild(msg);
+    toast.appendChild(close);
+    stack.appendChild(toast);
+
+    var timer = null;
+    var duration = options.duration === undefined ? 6000 : Number(options.duration);
+    function remove() {
+      if (timer) clearTimeout(timer);
+      toast.classList.add('is-leaving');
+      setTimeout(function () {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      }, 220);
+    }
+    function arm() {
+      if (duration > 0) timer = setTimeout(remove, duration);
+    }
+    close.addEventListener('click', remove);
+    toast.addEventListener('mouseenter', function () { if (timer) clearTimeout(timer); });
+    toast.addEventListener('mouseleave', arm);
+    arm();
+    return toast;
+  };
+
+  document.querySelectorAll('.flash-stack .flash').forEach(function (flash) {
+    if (flash.classList.contains('flash--danger')) return;
+    setTimeout(function () {
+      if (document.body.contains(flash)) dismissFlash(flash);
+    }, 7000);
+  });
+
   document.addEventListener('click', function (event) {
     var themeButton = event.target.closest('[data-theme-toggle]');
     if (themeButton) {
@@ -41,7 +100,7 @@
     var flashClose = event.target.closest('[data-flash-close]');
     if (flashClose) {
       var flash = flashClose.closest('[data-flash]');
-      if (flash) flash.remove();
+      if (flash) dismissFlash(flash);
       return;
     }
 

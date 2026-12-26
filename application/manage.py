@@ -182,6 +182,56 @@ def run_scheduler() -> None:
             break
 
 
+@click.command(name="mcp_stdio")
+@click.option("--token", envvar="POOPAK_MCP_TOKEN", default="", help="API token (read/submit/admin scopes)")
+def mcp_stdio(token: str) -> None:
+    """Serve MCP JSON-RPC over stdio using an API token (stdout carries protocol only)."""
+    import json as json_lib
+    import sys
+
+    from application.infrastructure.database import get_database
+    from application.infrastructure.queue import QueueFactory
+    from application.mcp.context import McpContext
+    from application.mcp.server import handle_http_message
+    from application.services.api_token_service import ApiTokenService
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", stream=sys.stderr)
+    database = get_database()
+    token_doc = ApiTokenService(database).authenticate(token or "")
+    if token_doc is None:
+        click.echo("mcp_stdio: a valid API token is required (--token or POOPAK_MCP_TOKEN)", err=True)
+        sys.exit(1)
+    ctx = McpContext(settings, database, QueueFactory(settings))
+    logging.getLogger(__name__).info(
+        f"MCP stdio server ready (token prefix {token_doc.get('prefix')}, scopes {token_doc.get('scopes')})"
+    )
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            request_payload = json_lib.loads(line)
+        except ValueError:
+            response = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
+        else:
+            response = handle_http_message(ctx, token_doc, request_payload)
+        if response is not None:
+            sys.stdout.write(json_lib.dumps(response, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
+
+
+@click.command(name="enrich_documents")
+@click.option("--limit", default=1000, help="Maximum documents to enrich (default: 1000)")
+def enrich_documents(limit: int) -> None:
+    """Backfill deterministic OSINT enrichment on documents."""
+    from application.infrastructure.database import get_database
+    from application.services.enrichment_service import EnrichmentService
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    count = EnrichmentService(get_database()).backfill(limit=limit)
+    click.echo(f"Enriched {count} document(s)")
+
+
 # Register commands with the workers group
 workers.add_command(run_panel_worker)
 workers.add_command(run_app_worker)
@@ -271,6 +321,8 @@ cli.add_command(run_crawler_worker)
 cli.add_command(reindex_elasticsearch)
 cli.add_command(reconcile_batches)
 cli.add_command(run_scheduler)
+cli.add_command(mcp_stdio)
+cli.add_command(enrich_documents)
 
 
 if __name__ == "__main__":

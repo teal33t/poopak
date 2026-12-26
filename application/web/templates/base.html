@@ -8,7 +8,7 @@
   <meta name="description" content="{% block description %}Poopak crawls Tor onion services, extracts intelligence and makes hidden service pages searchable.{% endblock %}">
   <meta name="theme-color" content="#05080f">
   <link rel="icon" type="image/png" sizes="64x64" href="{{ url_for('static', filename='images/favicon-2026.png') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261226c') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261226e') }}">
   <script>try{var t=localStorage.getItem('poopak-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}</script>
 </head>
 <body class="site-body {% block body_class %}{% endblock %}">
@@ -52,6 +52,7 @@
         <button class="search-box__submit" type="submit" aria-label="Search">{{ ui.icon('search') }}</button>
       </form>
       {% endif %}
+      <button type="button" class="icon-btn" data-palette-open aria-label="Open command palette" title="Quick jump (Ctrl+K)">{{ ui.icon('search') }}</button>
       <button type="button" class="icon-btn" data-theme-toggle aria-label="Toggle light or dark theme" title="Toggle theme">
         <span class="theme-icon--sun">{{ ui.icon('sun') }}</span>
         <span class="theme-icon--moon">{{ ui.icon('moon') }}</span>
@@ -84,6 +85,7 @@
       <a href="{{ url_for('search.add_onion') }}">Add onion</a>
       <a href="{{ url_for('search.faq') }}">FAQ</a>
       {% if current_user.is_authenticated %}
+      <a href="{{ url_for('search.saved_searches') }}">Saved searches</a>
       <a href="{{ url_for('dashboard.dashboard') }}">Admin console</a>
       {% endif %}
     </div>
@@ -91,7 +93,28 @@
 </footer>
 {% endblock %}
 
+<script type="application/json" id="palette-data" data-icons-url="{{ url_for('static', filename='icons.svg') }}">[
+  {"label":"Overview","hint":"Public home and search","group":"Public","icon":"activity","url":{{ url_for('search.index')|tojson }}},
+  {"label":"Directory","hint":"Browse indexed onions","group":"Public","icon":"list","url":{{ url_for('search.directory')|tojson }}},
+  {"label":"Services","hint":"Onion hosts directory","group":"Public","icon":"layers","url":{{ url_for('search.services')|tojson }}},
+  {"label":"Add onion","hint":"Submit a new onion seed","group":"Public","icon":"plus","url":{{ url_for('search.add_onion')|tojson }}},
+  {"label":"FAQ","hint":"How Poopak works","group":"Public","icon":"help","url":{{ url_for('search.faq')|tojson }}}
+  {% if current_user.is_authenticated %},
+  {"label":"Saved searches","hint":"Your saved phrases and filters","group":"Account","icon":"filter","url":{{ url_for('search.saved_searches')|tojson }}},
+  {"label":"Admin console","hint":"Operations dashboard","group":"Admin","icon":"shield","url":{{ url_for('dashboard.dashboard')|tojson }}},
+  {"label":"Crawl jobs","hint":"Batches and live watcher","group":"Admin","icon":"terminal","url":{{ url_for('dashboard.jobs')|tojson }}},
+  {"label":"Dead letter","hint":"Failed pages and skipped hosts","group":"Admin","icon":"inbox","url":{{ url_for('dashboard.dead_letter')|tojson }}},
+  {"label":"Seed Studio","hint":"Start a seed batch","group":"Admin","icon":"upload","url":{{ url_for('dashboard.seeds')|tojson }}},
+  {"label":"Schedules","hint":"Recurring crawls","group":"Admin","icon":"clock","url":{{ url_for('dashboard.schedules')|tojson }}},
+  {"label":"Watchlists","hint":"Change detection","group":"Admin","icon":"eye","url":{{ url_for('dashboard.watchlists')|tojson }}},
+  {"label":"API tokens","hint":"Bearer tokens for API and MCP","group":"Admin","icon":"key","url":{{ url_for('dashboard.api_tokens')|tojson }}},
+  {"label":"Settings","hint":"Runtime, storage and Tor pool stats","group":"Admin","icon":"settings","url":{{ url_for('dashboard.settings')|tojson }}}
+  {% else %},
+  {"label":"Sign in","hint":"Admin console","group":"Account","icon":"key","url":{{ url_for('auth.login')|tojson }}}
+  {% endif %}
+]</script>
 <script src="{{ url_for('static', filename='js/ui.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/palette.js') }}" defer></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>
