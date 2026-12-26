@@ -1,29 +1,29 @@
-.bash_history
-.idea
-*.pyc
-Pipefile.lock
-mongodb
-.DS_Store
-*.log
-*.rdb
-__pycache__
-application/files/screenshots/*.png
-application/files/seeds/*.*
-application/files/exif/*.*
-
-# Environment files
+# Environment / secrets
 .env
 .env.local
 .env.production
 .env.development
 
-# Docker volumes and backups
+# Generated application files (screenshots, archives, seeds, EXIF)
+application/files/
+
+# Python
+*.pyc
+__pycache__/
+.pytest_cache/
+
+# Logs / local data
+*.log
+*.rdb
+mongodb
 backups/
 mongodb-backup/
 elasticsearch-backup/
 
-# Docker build cache
-.docker/
-
+# IDE / OS
+.DS_Store
+.idea
 .kiro
 .vscode
+.bash_history
+.docker/

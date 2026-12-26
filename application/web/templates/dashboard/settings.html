@@ -62,7 +62,7 @@
         <h3>Service health &amp; notes</h3>
       </div>
     </div>
-    <p class="muted" style="font-size: 13px; line-height: 1.7; margin-bottom: 14px;">Runtime values are read from container environment variables. Update them in <code>/opt/app/.env</code> or the compose override on the server, then recreate the affected services.</p>
+    <p class="muted" style="font-size: 13px; line-height: 1.7; margin-bottom: 14px;">Runtime values are read from container environment variables. Update them in the deployment <code>.env</code> file or your compose configuration, then recreate the affected services.</p>
     <div class="table-actions">
       <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.dashboard') }}">{{ ui.icon('activity') }} Dashboard</a>
       <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.statistics') }}">{{ ui.icon('chart') }} Statistics</a>

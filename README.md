@@ -59,7 +59,7 @@ The defaults are deliberately aggressive for coverage: **unlimited depth, onion-
 | `scheduler` | `manage.py run_scheduler` | Due schedules/watchlists every `SCHEDULER_TICK_SECONDS`, reconciles stale batch slices |
 | `detector-worker` | Subjects + EXIF jobs | SpaCy service + image EXIF extraction |
 | `app-worker`, `panel-worker` | Legacy ingest/search/panel queues | Kept for the original crawler paths |
-| `server` (nginx) | Static files + reverse proxy to `web-app:8000` | The checked-in `docker-compose.prod.override.yml` binds nginx to `127.0.0.1:8080` and joins a shared external Caddy network as `poopak` |
+| `server` (nginx) | Static files + reverse proxy to `web-app:8000` | Exposes ports 80/443 in the base production compose; put your own TLS reverse proxy in front |
 | `mongodb` | MongoDB 7 | Persistent volume `onion-crawler-mongodb-prod` |
 | `elasticsearch` | Elasticsearch 8.11 | Volume `onion-crawler-elasticsearch-prod`; rebuildable from MongoDB |
 | `redis` | Redis 7 | Queues + batch event/log tails; volume `onion-crawler-redis-prod` |
@@ -193,7 +193,7 @@ Example stdio config:
 - **Splash fallback:** when Playwright is disabled (`PLAYWRIGHT_ENABLED=false`), unavailable or fails, rendering uses Splash `render.json?html=1[&png=1]` with `allowed_domains=onion` (onion hosts/subresources only), validates that the final URL is still a v3 onion, and validates PNG base64. Splash cannot produce PDFs.
 - **Archives:** `POST /dashboard/hs/<id>/archive` (button on document page) enqueues `archive_document`; the crawler worker renders the document URL, writes `<doc_id>.html`, `<doc_id>.png` (full page) and `<doc_id>.pdf` (Playwright) under `/application/files/archives/`, and stores `archive` metadata (`engine`, `captured_at`, bytes, DOM sha1) plus `archive_status` (`queued`, `running`, `done`, `failed`) on the document. A queue failure resets status to `failed` with an error.
 - **Archive serving:** `/archives/<path>` requires admin login. HTML is always an attachment with `Content-Security-Policy: sandbox; default-src 'none'`; PNG is inline; PDF is inline with `sandbox` CSP (use `?download=1` to force download); all responses set `X-Content-Type-Options: nosniff`. Path traversal and unsupported extensions return 404.
-- **Tor pool stats:** Tor ControlPort 9051 listens only on the internal Docker network; `torpool/entrypoint.sh` copies the base torrc to `/etc/tor/torrc.runtime` on every start and appends `ControlPort` + `HashedControlPassword` derived from `TOR_CONTROL_PASSWORD` (falling back to `REDIS_PASSWORD` in the override compose file). Settings shows live Tor version, uptime, read/written traffic, circuit counts by status/purpose and stream counts. Failures return "Unavailable" without affecting crawling.
+- **Tor pool stats:** Tor ControlPort 9051 listens only on the internal Docker network; `torpool/entrypoint.sh` copies the base torrc to `/etc/tor/torrc.runtime` on every start and appends `ControlPort` + `HashedControlPassword` derived from `TOR_CONTROL_PASSWORD` (falling back to `REDIS_PASSWORD` in the production overlay). Settings shows live Tor version, uptime, read/written traffic, circuit counts by status/purpose and stream counts. Failures return "Unavailable" without affecting crawling.
 
 ---
 
@@ -271,7 +271,7 @@ curl -fsS http://localhost/health
 
 The base production compose exposes nginx on host ports `80/443` and includes Tor, Splash, SpaCy, MongoDB, Elasticsearch, Redis, web/app, all workers, nginx, and the web-app image build (which downloads Playwright Chromium).
 
-The checked-in `docker-compose.prod.override.yml` is a deployment overlay for running behind a **shared external Caddy** (it binds nginx to `127.0.0.1:8080`, adds the external `external_proxy_network` network with alias `poopak`, moves Redis to the official `redis:7.2` image, adds resource limits, the `scheduler` service and the `app_files` volume). For a fresh host, either adapt that overlay to your own proxy/Host or use the base compose plus your own TLS reverse proxy:
+The checked-in `docker-compose.prod.override.yml` is a generic production overlay adding runtime features on top of `docker-compose.prod.yml`: the named `app_files` volume, the official `redis:7.2` image, container resource limits, the local Tor 0.4.9 image with an internal ControlPort, the `scheduler` service, and worker/alert environment variables. It keeps nginx on the base ports 80/443; put your own TLS proxy in front:
 
 ```bash
 docker compose \
@@ -280,7 +280,7 @@ docker compose \
   up -d --build
 ```
 
-For a custom deployment, set `PUBLIC_BASE_URL` in `.env` (used for share links and alert links) and route your TLS proxy/domain to the nginx container (`poopak:80` in the shared-Caddy pattern).
+For a custom deployment, set `PUBLIC_BASE_URL` in `.env` (used for share links and alert links) and route your TLS proxy/domain to the nginx container on port 80/443.
 
 #### Create the first admin user
 
@@ -315,7 +315,7 @@ Copy `.env.example` to `.env`; never commit `.env`. Key variables:
 | Variable | Default / notes |
 |---|---|
 | `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD` | MongoDB root credentials; app DB `crawler` |
-| `REDIS_PASSWORD` | Redis auth; also fallback for `TOR_CONTROL_PASSWORD` in the override overlay |
+| `REDIS_PASSWORD` | Redis auth; also fallback for `TOR_CONTROL_PASSWORD` in the production overlay |
 | `SECRET_KEY` | Flask session/CSRF signing key — set a long random value |
 | `MONGODB_HOST` / `MONGODB_PORT` / `MONGODB_DATABASE` | Defaults `mongodb`, `27017`, `crawler` |
 | `ELASTICSEARCH_ENABLED` | `true`; `ELASTICSEARCH_HOSTS=http://elasticsearch:9200`, `ELASTICSEARCH_INDEX=onion_documents`, `ELASTICSEARCH_TIMEOUT=30` |
@@ -325,7 +325,7 @@ Copy `.env.example` to `.env`; never commit `.env`. Key variables:
 | `DISK_MIN_FREE_GB` | `2` — stop claiming new work below this free disk |
 | `DISK_SCREENSHOT_MIN_FREE_GB` | `4` — skip screenshots below this free disk |
 | `SCHEDULER_TICK_SECONDS` | `20` seconds between scheduler checks |
-| `TOR_CONTROL_PASSWORD` | Optional; if unset the override overlay uses `REDIS_PASSWORD`; only a hash is written to the runtime torrc |
+| `TOR_CONTROL_PASSWORD` | Optional; if unset the production overlay uses `REDIS_PASSWORD`; only a hash is written to the runtime torrc |
 | `PLAYWRIGHT_ENABLED` | `true`; set `false` to force Splash fallback (no PDF archives) |
 | `CAPTCHA_ENABLE` | `true` (login captcha) |
 | `ALERT_WEBHOOK_URL` | Optional JSON webhook for batch/watchlist events |
@@ -361,7 +361,7 @@ docker compose -f docker-compose.prod.yml -f docker-compose.prod.override.yml ps
 docker logs -f onion-web-app-prod
 docker logs -f onion-crawler-worker-prod
 docker logs -f onion-torpool-prod
-curl -fsS http://127.0.0.1:8080/health
+curl -fsS http://localhost/health
 # {"status":"healthy","service":"onion-crawler","components":{"mongodb":"healthy","redis":"healthy","elasticsearch":"healthy"}}
 ```
 
@@ -433,7 +433,7 @@ torpool/                 Alpine Tor image, torrc, entrypoint (SOCKS + runtime Co
 web-server/              nginx config
 docker-compose.dev.yml   development stack
 docker-compose.prod.yml  production stack
-docker-compose.prod.override.yml  shared-Caddy deployment overlay (adapt for your host)
+docker-compose.prod.override.yml  production overlay (files volume, limits, Tor pool, scheduler, worker env)
 Dockerfile (application/)  multi-stage Python 3.8 image + Playwright Chromium
 .env.example             configuration template
 TODO.md                  backlog, deferred LLM captcha resolver, migration checklist

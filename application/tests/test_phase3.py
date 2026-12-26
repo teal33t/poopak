@@ -43,7 +43,7 @@ class EnrichmentTests(unittest.TestCase):
         links = [
             {"url": "https://twitter.com/poopak_team"},
             {"url": "https://t.me/poopak_news"},
-            {"url": "https://github.com/example"},
+            {"url": "https://github.com/example-user"},
             {"url": "https://example.com/not-social"},
         ]
         addresses = {
@@ -60,7 +60,7 @@ class EnrichmentTests(unittest.TestCase):
         social = {(item["platform"], item["handle"]) for item in enrichment["social"]}
         self.assertIn(("twitter", "poopak_team"), social)
         self.assertIn(("telegram", "poopak_news"), social)
-        self.assertIn(("github", "example"), social)
+        self.assertIn(("github", "example-user"), social)
         self.assertIn("poopak_news", enrichment["telegram"])
         self.assertIn("@admin:example.org", enrichment["matrix"])
         self.assertEqual(enrichment["pgp"]["count"], 1)
