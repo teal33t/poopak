@@ -1,68 +1,52 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui %}
+{% block title %}Add onion — Poopak{% endblock %}
 {% block body %}
+<div class="container page page--narrow">
+  <div class="split-layout">
+    <section class="panel form-panel">
+      <span class="eyebrow">New crawl target</span>
+      <h1>Add a new onion service</h1>
+      <p class="muted">Submit a v3 onion address and Poopak will place it on the Tor crawler queue.</p>
 
-<div class="col-md-10" style="float: none; margin: 0 auto;">
+      <form class="form-stack" method="post" action="{{ url_for('search.add_onion') }}">
+        {{ add_form.csrf_token() }}
+        <div class="field">
+          <label for="onion-url">Onion URL</label>
+          {{ add_form.url(class="input input--mono", id="onion-url", placeholder="http://xxxxxxxxxxxxxxxx.onion", autocomplete="off", spellcheck="false") }}
+          <span class="field__hint">Accepts a full URL or a bare v3 onion hostname.</span>
+        </div>
+        <div class="field">
+          <label for="add-captcha">Captcha</label>
+          <div class="captcha-row">
+            <div class="captcha-image">{{ captcha() }}</div>
+            {{ add_form.captcha(class="input", id="add-captcha", placeholder="Enter captcha", autocomplete="off") }}
+          </div>
+        </div>
+        <div class="callout callout--warn">
+          {{ ui.icon('alert') }}
+          <p>Please do not add child abuse material. Reports are reviewed and abusive hidden services are removed from the index.</p>
+        </div>
+        <button class="btn btn--primary btn--lg" type="submit">{{ ui.icon('plus') }} Queue crawl</button>
+      </form>
+    </section>
 
-    <div class="col-md-6">
-        <div class="list-group">
-
-
-            <form method="post" action="{{ url_for('search.add_onion') }}" >
-                    {{ add_form.csrf_token() }}
-                <ul class="list-group">
-                  <li class="list-group-item text-center active">
-                    <i class="glyphicon glyphicon-ok-sign" style="color: white;"></i> &nbsp;
-                    Add a new onion service
-                  </li>
-
-                    {% with messages = get_flashed_messages(with_categories=true) %}
-                        {% if messages %}
-                            {% for class, message in messages %}
-                                <li class="list-group-item list-group-item-{{class}} text-center">
-                                    <i class="glyphicon glyphicon-alert" ></i> &nbsp;
-                                    {{ message }}
-                                </li>
-                                {% endfor %}
-                        {% endif %}
-                    {% endwith %}
-
-                  <li class="list-group-item">
-                    {{add_form.url(class="form-control", style="height: 55px; font-size: 16px;" ,placeholder="http://xxxxxxxxxxxxxxxx.onion")}}
-                  </li>
-                    <li class="list-group-item text-center">
-                     {{captcha()}}
-                    </li>
-                    <li class="list-group-item text-center">
-                    {{add_form.captcha(class="form-control", style="width: 50%; margin: 0 auto;", placeholder="Enter captcha")}}
-                    </li>
-                    <li class="list-group-item list-group-item-warning text-center">
-                      <i class="glyphicon glyphicon-alert" style="color: red;"></i> &nbsp; Please don't add child abuse material.</li>
-                    </li>
-                    <li class="list-group-item text-center" >
-                     {{add_form.submit(class="btn btn-success")}}
-                    </li>
-                </ul>
-        </form>
-
+    <aside class="side-stack">
+      <div class="panel info-panel">
+        <span class="eyebrow">Tor protocol</span>
+        <h2>Onion services</h2>
+        <p>Tor makes it possible to publish services without revealing network identity. Onion addresses are reached through rendezvous points inside the Tor network, so Poopak routes every request through its Tor proxy.</p>
+        <a class="link" href="https://www.torproject.org/docs/onion-services" target="_blank" rel="noopener noreferrer">Tor Project documentation {{ ui.icon('external') }}</a>
+      </div>
+      <div class="panel">
+        <span class="eyebrow">What happens next</span>
+        <ol class="steps">
+          <li>Poopak validates the onion address and places a crawler job on the queue.</li>
+          <li>The crawler fetches the page through Tor and extracts title, text, links and indicators.</li>
+          <li>Splash captures a screenshot and the record is stored in MongoDB and Elasticsearch.</li>
+        </ol>
+      </div>
+    </aside>
+  </div>
 </div>
-    </div>
-
-    <div class="col-md-6">
-        <ul class="list-group">
-            <li class="list-group-item active">
-Tor: Onion Service Protocol
-            </li>
-
-          <li class="list-group-item">
-            Tor makes it possible for users to hide their locations while offering various kinds of services,
-              such as web publishing or an instant messaging server. Using Tor "rendezvous points,"
-              other Tor users can connect to these onion services, formerly known as hidden services,
-              each without knowing the other's network identity. For more information check <a href="https://www.torproject.org/docs/onion-services" target="_blank">Tor project documentation</a>
-              </p>
-          </li>
-        </ul>
-    </div>
-
-</div>
-
-{%endblock%}
+{% endblock %}
