@@ -82,8 +82,8 @@
           </td>
           <td>
             <div class="doc-cell">
-              <a class="doc-cell__title" href="{{ url_for('dashboard.hs_view', document_id=doc._id|string) }}">{{ doc.title|default('Untitled hidden service') }}</a>
-              <span class="doc-cell__url">{{ doc.url|default('') }}</span>
+              <a class="doc-cell__title" href="{{ url_for('dashboard.hs_view', document_id=doc._id|string) }}" title="{{ doc.title|default('Untitled hidden service') }}">{{ doc.title|default('Untitled hidden service') }}</a>
+              <span class="doc-cell__url" title="{{ doc.url|default('') }}">{{ doc.url|default('') }}</span>
             </div>
           </td>
           <td>{{ ui.status_pill(doc.status) }}</td>

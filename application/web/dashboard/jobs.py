@@ -190,7 +190,7 @@ def dead_letter() -> Any:
         page = max(1, int(request.args.get("page") or 1))
     except (TypeError, ValueError):
         page = 1
-    per_page = 50
+    per_page = 25
     total = jobs_repo.count_dead_letters(batch_filter)
     pagination = create_pagination(page, per_page, total)
     rows = jobs_repo.dead_letters(batch_filter, limit=per_page, skip=(page - 1) * per_page)
@@ -377,6 +377,11 @@ def job_action(batch_id: str, action: str, job_service: JobService = None) -> An
         ok, message = job_service.cancel(batch_id)
     elif action == "retry":
         ok, message = job_service.retry(batch_id)
+    elif action == "continue_skipped":
+        ok, message = job_service.continue_budget_skipped(
+            batch_id,
+            overrides={"max_pages_per_host": 5000, "max_duration_hours": 720},
+        )
     elif action == "requeue":
         form = RequeueForm()
         if not form.validate_on_submit():

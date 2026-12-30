@@ -8,9 +8,9 @@ crash or restart never strands a batch.
 """
 
 import logging
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from bson import ObjectId
 
@@ -169,6 +169,7 @@ class JobService:
             "cancel": status in ACTIVE_BATCH_STATUSES,
             "retry": status not in ACTIVE_BATCH_STATUSES and (progress["failed"] + progress["skipped"] + progress["cancelled"]) > 0,
             "requeue": status not in ("queued", "running"),
+            "continue_skipped": status not in ACTIVE_BATCH_STATUSES and batch.get("stop_reason") == "pages_budget",
         }
         return jsonable(
             {
@@ -345,6 +346,161 @@ class JobService:
 
         enqueue_batch_slice(str(batch["_id"]), self.queue_factory, self.settings)
         return True, f"Requeued {requeued} pages"
+
+    def continue_budget_skipped(
+        self, batch_id: Any, overrides: Optional[Dict[str, Any]] = None
+    ) -> Tuple[bool, str]:
+        """
+        Resume a finished batch and queue onion targets skipped for batch_budget.
+
+        Reads the skipped-link edges of the batch, inserts deterministic crawl
+        jobs for unique URLs that are not already queued or fresh in the index,
+        lifts the batch-wide page cap (0 = unlimited) and enqueues a new slice.
+        """
+        from application.crawler.batch_runner import _is_fresh, enqueue_batch_slice
+        from application.crawler.url_policy import UrlKind, classify_url
+        from application.services.seed_service import merge_policy_overrides
+
+        oid = to_object_id(batch_id)
+        if oid is None:
+            return False, "Batch not found"
+        batch = self.batches.find_by_id(oid)
+        if batch is None:
+            return False, "Batch not found"
+        status = batch.get("status")
+        if status in ACTIVE_BATCH_STATUSES:
+            return False, f"Batch is still {status}"
+
+        policy = CrawlPolicy.from_dict(batch.get("policy"))
+        values = policy.to_dict()
+        values = merge_policy_overrides(
+            values,
+            {"max_pages_per_host": 5000, "max_duration_hours": 720, **(overrides or {})},
+        )
+        values["max_pages_per_batch"] = 0
+        policy = CrawlPolicy.from_dict(values)
+        errors = policy.validate()
+        if errors:
+            return False, "; ".join(errors)
+
+        existing_job_urls = set(self.jobs.collection.distinct("url", {"batch_id": oid}))
+        documents = self.database["documents"]
+        fresh_urls: Set[str] = set()
+        try:
+            for doc in documents.find({}, {"url": 1, "status": 1, "seen_time": 1, "last_crawled_at": 1}):
+                if doc.get("url") and _is_fresh(doc, policy):
+                    fresh_urls.add(doc["url"])
+        except Exception as exc:
+            logger.warning(f"Could not preload fresh documents for continuation: {exc}")
+
+        cursor = self.edges.collection.aggregate(
+            [
+                {"$match": {"batch_id": oid, "reason": "batch_budget", "is_onion": True}},
+                {
+                    "$group": {
+                        "_id": "$to_url",
+                        "to_host": {"$first": "$to_host"},
+                        "from_document_id": {"$first": "$from_document_id"},
+                        "from_url": {"$first": "$from_url"},
+                        "from_host": {"$first": "$from_host"},
+                        "anchor_text": {"$first": "$anchor_text"},
+                        "kind": {"$first": "$kind"},
+                        "depth": {"$first": "$depth"},
+                    }
+                },
+            ],
+            allowDiskUse=True,
+        )
+        now = datetime.utcnow()
+        inserted = 0
+        seen: Set[str] = set()
+        host_counts: Counter = Counter()
+        pending: List[Dict[str, Any]] = []
+        for edge in cursor:
+            raw_url = edge.get("_id")
+            if not raw_url or raw_url in existing_job_urls or raw_url in fresh_urls:
+                continue
+            info = classify_url(raw_url)
+            if info.kind != UrlKind.ONION or not info.url or info.url in seen:
+                continue
+            seen.add(info.url)
+            host = info.onion_host or edge.get("to_host") or ""
+            if not host:
+                continue
+            parent_info = classify_url(edge.get("from_url") or "")
+            pending.append(
+                {
+                    "_id": self.jobs.new_job_id(oid, info.url),
+                    "batch_id": oid,
+                    "url": info.url,
+                    "onion_host": host,
+                    "netloc": info.netloc,
+                    "depth": int(edge.get("depth") or 1),
+                    "priority": 1,
+                    "kind": edge.get("kind") if edge.get("kind") in ("link", "mention") else "link",
+                    "parent_document_id": edge.get("from_document_id"),
+                    "parent_url": edge.get("from_url"),
+                    "parent_host": edge.get("from_host"),
+                    "anchor_text": (edge.get("anchor_text") or "")[:200],
+                    "in_scope": bool(info.netloc == parent_info.netloc),
+                    "status": JOB_QUEUED,
+                    "stage": JOB_QUEUED,
+                    "reason": None,
+                    "http_status": None,
+                    "document_id": None,
+                    "links_found": 0,
+                    "attempts": 0,
+                    "error": None,
+                    "created_at": now,
+                }
+            )
+            host_counts[host] += 1
+            if len(pending) >= 2000:
+                inserted += self.jobs.insert_many(pending)
+                pending = []
+        if pending:
+            inserted += self.jobs.insert_many(pending)
+        if inserted == 0:
+            return False, "No new batch-budget links to queue"
+
+        known_hosts: Set[str] = set()
+        try:
+            known_hosts = set(documents.distinct("onion_host", {"onion_host": {"$in": list(host_counts)}}))
+        except Exception as exc:
+            logger.warning(f"Could not check known hosts for continuation: {exc}")
+        try:
+            self.hosts.reserve_many(oid, host_counts, policy.max_pages_per_host, known_hosts)
+        except Exception as exc:
+            logger.warning(f"Could not reserve host budgets for continuation: {exc}")
+
+        now = datetime.utcnow()
+        updated = self.batches.collection.update_one(
+            {"_id": oid},
+            {
+                "$set": {
+                    "status": "queued",
+                    "stop_reason": None,
+                    "error": None,
+                    "finished_at": None,
+                    "current_token": None,
+                    "rq_job_id": None,
+                    "heartbeat_at": now,
+                    "updated_at": now,
+                    "started_at": now,
+                    "slice_failures": 0,
+                    "control.pause": False,
+                    "control.cancel": False,
+                    "policy": policy.to_dict(),
+                    "watch_evaluated": False,
+                },
+                "$inc": {"stats.enqueued": inserted},
+            },
+        )
+        if updated.matched_count == 0:
+            return False, "Batch not found"
+        logger.info(f"Batch {oid}: queued {inserted} links skipped by batch_budget; resuming")
+        enqueue_batch_slice(str(oid), self.queue_factory, self.settings)
+        return True, f"Queued {inserted} links skipped by batch budget; batch resumed"
 
     def requeue(self, batch_id: Any, overrides: Optional[Dict[str, Any]] = None, submitted_by: str = "admin") -> Tuple[bool, str]:
         """Create a new batch from an existing batch's seeds, preserving history."""

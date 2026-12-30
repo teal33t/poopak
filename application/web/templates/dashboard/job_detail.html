@@ -51,6 +51,12 @@
       <button class="btn btn--primary btn--sm" type="submit">{{ ui.icon('restart') }} Retry failed &amp; skipped</button>
     </form>
     {% endif %}
+    {% if s.can.continue_skipped %}
+    <form method="post" action="{{ url_for('dashboard.job_action', batch_id=batch_id, action='continue_skipped') }}" data-confirm="Queue the onion links skipped by the batch budget and resume this batch?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn--primary btn--sm" type="submit">{{ ui.icon('restart') }} Continue skipped links</button>
+    </form>
+    {% endif %}
     <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_jobs', batch_id=batch_id, format='csv') }}">{{ ui.icon('download') }} CSV</a>
     <a class="btn btn--ghost btn--sm" href="{{ url_for('dashboard.export_jobs', batch_id=batch_id, format='json') }}">{{ ui.icon('download') }} JSON</a>
   </div>
@@ -133,33 +139,6 @@
       <pre class="log-view" id="log-tail" aria-live="off">{% for line in s.log %}{{ line }}
 {% endfor %}</pre>
     </section>
-
-    <section class="panel">
-      <div class="panel__head">
-        <div>
-          <span class="eyebrow">Per-URL history</span>
-          <h3>Recent pages</h3>
-        </div>
-        <span class="mono-label">latest 25 finished</span>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead><tr><th>URL</th><th>Outcome</th><th>Depth</th><th>Links</th><th>Time</th><th>Detail</th></tr></thead>
-          <tbody id="recent-jobs">
-            {% for job in s.recent_jobs %}
-            <tr>
-              <td><code class="mono-url">{{ job.url }}</code></td>
-              <td class="mono-sm">{{ job.http_status or '' }} {{ job.status }}</td>
-              <td class="mono-sm">{{ job.depth }}</td>
-              <td class="mono-sm">{{ job.links_found if job.links_found is not none else '—' }}</td>
-              <td class="mono-sm">{% if job.total_ms is not none %}{{ job.total_ms }} ms{% else %}—{% endif %}</td>
-              <td class="muted" style="font-size: 12px; overflow-wrap: anywhere;">{{ job.error or job.reason or '' }}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </section>
   </div>
 
   <aside class="side-stack">
@@ -217,6 +196,37 @@
 <section class="panel" style="margin-bottom: 16px;">
   <div class="panel__head">
     <div>
+      <span class="eyebrow">Per-URL history</span>
+      <h3>Recent pages</h3>
+    </div>
+    <span class="mono-label">latest 25 finished</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table recent-table">
+      <colgroup>
+        <col class="recent-col-url"><col class="recent-col-outcome"><col class="recent-col-depth">
+        <col class="recent-col-links"><col class="recent-col-time"><col class="recent-col-detail">
+      </colgroup>
+      <thead><tr><th>URL</th><th>Outcome</th><th>Depth</th><th>Links</th><th>Time</th><th>Detail</th></tr></thead>
+      <tbody id="recent-jobs">
+        {% for job in s.recent_jobs %}
+        <tr>
+          <td class="recent-url"><code class="mono-url" title="{{ job.url }}">{{ job.url }}</code></td>
+          <td class="mono-sm recent-outcome">{{ job.http_status or '' }} {{ job.status }}</td>
+          <td class="mono-sm recent-depth">{{ job.depth }}</td>
+          <td class="mono-sm recent-links">{{ job.links_found if job.links_found is not none else '—' }}</td>
+          <td class="mono-sm recent-time">{% if job.total_ms is not none %}{{ job.total_ms }} ms{% else %}—{% endif %}</td>
+          <td class="recent-detail">{{ job.error or job.reason or '' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel" style="margin-bottom: 16px;">
+  <div class="panel__head">
+    <div>
       <span class="eyebrow">Policy snapshot</span>
       <h3>How this batch runs</h3>
     </div>
@@ -226,7 +236,7 @@
     <div class="definition-item"><dt>Depth</dt><dd>{{ 'unlimited' if pol.target_depth is none else pol.target_depth }}</dd></div>
     <div class="definition-item"><dt>Scope</dt><dd>onion-only{% if pol.follow_clearnet %} + clearnet opt-in{% endif %} · clearnet links {{ 'recorded' if pol.record_clearnet else 'not recorded' }}</dd></div>
     <div class="definition-item"><dt>Pages per host</dt><dd>{{ pol.max_pages_per_host }}</dd></div>
-    <div class="definition-item"><dt>Pages per batch</dt><dd>{{ pol.max_pages_per_batch }} <span class="muted">(<span data-live-stat="stats.enqueued">{{ st.enqueued|default(0) }}</span> enqueued)</span></dd></div>
+    <div class="definition-item"><dt>Pages per batch</dt><dd>{{ 'unlimited' if not pol.max_pages_per_batch else pol.max_pages_per_batch }} <span class="muted">(<span data-live-stat="stats.enqueued">{{ st.enqueued|default(0) }}</span> enqueued)</span></dd></div>
     <div class="definition-item"><dt>Time budget</dt><dd>{{ pol.max_duration_hours }}h</dd></div>
     <div class="definition-item"><dt>Concurrency</dt><dd>{{ pol.concurrency_total }} fetches · {{ pol.concurrency_per_host }} per host</dd></div>
     <div class="definition-item"><dt>Per-host delay</dt><dd>{{ pol.per_host_delay_ms }} ms (+ jitter)</dd></div>
@@ -321,5 +331,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/crawl.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/crawl.js') }}?v=20261230a" defer></script>
 {% endblock %}

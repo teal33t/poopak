@@ -312,6 +312,27 @@ def reindex_elasticsearch(batch_size: int) -> None:
         sys.exit(1)
 
 
+@click.command(name="continue_batch")
+@click.argument("batch_id")
+@click.option("--max-pages-per-host", type=int, default=5000, show_default=True, help="Per-host page budget for the resumed batch")
+@click.option("--max-duration-hours", type=int, default=720, show_default=True, help="Time budget for the resumed batch")
+def continue_batch(batch_id: str, max_pages_per_host: int, max_duration_hours: int) -> None:
+    """Resume a finished batch and queue onion targets skipped for batch_budget."""
+    from application.infrastructure.database import DatabaseConnection
+    from application.infrastructure.queue import QueueFactory
+    from application.services.job_service import JobService
+
+    database = DatabaseConnection(settings).get_database()
+    service = JobService(database, QueueFactory(settings), settings)
+    ok, message = service.continue_budget_skipped(
+        batch_id,
+        overrides={"max_pages_per_host": max_pages_per_host, "max_duration_hours": max_duration_hours},
+    )
+    click.echo(message)
+    if not ok:
+        raise SystemExit(1)
+
+
 # Register command groups and commands
 cli.add_command(workers)
 cli.add_command(run_panel_worker)
@@ -323,6 +344,7 @@ cli.add_command(reconcile_batches)
 cli.add_command(run_scheduler)
 cli.add_command(mcp_stdio)
 cli.add_command(enrich_documents)
+cli.add_command(continue_batch)
 
 
 if __name__ == "__main__":

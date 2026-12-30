@@ -16,8 +16,7 @@
   </div>
 </div>
 
-<div class="admin-grid admin-grid--sidebar">
-  <div class="stack">
+<div class="stack">
     <section class="panel">
       <div class="panel__head">
         <div>
@@ -37,7 +36,7 @@
             <tr>
               <td>
                 <div class="doc-cell">
-                  <a class="doc-cell__title" href="{{ url_for('dashboard.watchlist_detail', watchlist_id=w._id|string) }}">{{ w.name }}</a>
+                  <a class="doc-cell__title" href="{{ url_for('dashboard.watchlist_detail', watchlist_id=w._id|string) }}" title="{{ w.name }}">{{ w.name }}</a>
                   <span class="doc-cell__url">{{ w.target_count|default(0) }} target{% if w.target_count|default(0) != 1 %}s{% endif %} · {{ w.state_count|default(0) }} in state</span>
                   {% if w.labels %}<span class="chip-row" style="margin-top: 6px;">{% for tag in w.labels %}<span class="chip">{{ tag }}</span>{% endfor %}</span>{% endif %}
                 </div>
@@ -60,7 +59,7 @@
         </table>
       </div>
       {% else %}
-      <p class="muted" style="font-size: 13px;">No watchlists yet — create one with the form on the right.</p>
+      <p class="muted" style="font-size: 13px;">No watchlists yet — create one below.</p>
       {% endif %}
     </section>
 
@@ -86,7 +85,7 @@
                 {% elif e.kind == 'changed' %}<span class="status-pill status-pill--warn"><span class="status-dot"></span>changed</span>
                 {% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>{{ e.kind }}</span>{% endif %}
               </td>
-              <td><code class="mono-url">{{ e.url }}</code></td>
+              <td><code class="mono-url" title="{{ e.url }}">{{ e.url }}</code></td>
               <td style="font-size: 12px; overflow-wrap: anywhere;">{{ e.detail }}</td>
             </tr>
             {% endfor %}
@@ -97,9 +96,8 @@
       <p class="muted" style="font-size: 13px;">No change events recorded yet — the first run of a watchlist records a silent baseline.</p>
       {% endif %}
     </section>
-  </div>
 
-  <aside class="side-stack">
+  <div class="admin-grid admin-grid--2">
     <section class="panel">
       <div class="panel__head">
         <div>
@@ -142,6 +140,6 @@
         <li>Each run is a watch job; results are evaluated when the batch finishes, and alerts go to the configured channels.</li>
       </ul>
     </div>
-  </aside>
+  </div>
 </div>
 {% endblock %}

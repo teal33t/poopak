@@ -103,17 +103,19 @@
       (jobs || []).forEach(function (job) {
         var tr = document.createElement("tr");
         var urlCell = document.createElement("td");
+        urlCell.className = "recent-url";
         var code = document.createElement("code");
         code.className = "mono-url";
         code.textContent = job.url || "";
+        code.title = job.url || "";
         urlCell.appendChild(code);
         tr.appendChild(urlCell);
         var outcome = (job.http_status ? String(job.http_status) + " " : "") + (job.status || "");
-        tr.appendChild(cell(outcome, "mono-sm"));
-        tr.appendChild(cell(job.depth, "mono-sm"));
-        tr.appendChild(cell(job.links_found, "mono-sm"));
-        tr.appendChild(cell(job.total_ms === null || job.total_ms === undefined ? null : job.total_ms + " ms", "mono-sm"));
-        tr.appendChild(cell(job.error || job.reason || "", "muted"));
+        tr.appendChild(cell(outcome, "mono-sm recent-outcome"));
+        tr.appendChild(cell(job.depth, "mono-sm recent-depth"));
+        tr.appendChild(cell(job.links_found, "mono-sm recent-links"));
+        tr.appendChild(cell(job.total_ms === null || job.total_ms === undefined ? null : job.total_ms + " ms", "mono-sm recent-time"));
+        tr.appendChild(cell(job.error || job.reason || "", "recent-detail"));
         body.appendChild(tr);
       });
     };
@@ -273,7 +275,7 @@
     }
     var defaults = {
       max_pages_per_host: 300,
-      max_pages_per_batch: 50000,
+      max_pages_per_batch: 0,
       max_duration_hours: 72,
       concurrency_total: 12,
       concurrency_per_host: 2,
@@ -284,9 +286,12 @@
     var presetSelect = document.getElementById("preset");
 
     var describePreset = function (values) {
+      var batchBudget = Number(values.max_pages_per_batch) > 0
+        ? Number(values.max_pages_per_batch).toLocaleString("en-US") + " pages/batch"
+        : "unlimited pages/batch";
       return (
         "Preset: " + values.max_pages_per_host + " pages/host · " +
-        Number(values.max_pages_per_batch).toLocaleString("en-US") + " pages/batch · " +
+        batchBudget + " · " +
         values.max_duration_hours + "h budget · " +
         values.concurrency_total + " concurrent (" + values.concurrency_per_host + " per host) · " +
         (values.per_host_delay_ms / 1000).toFixed(1) + "s delay per host · timeout " +
@@ -305,7 +310,12 @@
       });
       overrideNames.forEach(function (name) {
         var input = document.getElementById(name);
-        if (input) input.placeholder = String(values[name]);
+        if (!input) return;
+        if (name === "max_pages_per_batch" && !Number(values[name])) {
+          input.placeholder = "0 = unlimited";
+        } else {
+          input.placeholder = String(values[name]);
+        }
       });
       var info = document.getElementById("preset-info");
       if (info) {
@@ -318,15 +328,49 @@
       applyPreset();
     }
 
+    var submitting = false;
     form.addEventListener("submit", function (event) {
+      if (submitting) {
+        event.preventDefault();
+        return;
+      }
       var submitter = event.submitter || document.activeElement;
-      if (!submitter || submitter.name !== "commit") return;
-      var excluded = [];
-      document.querySelectorAll("input[name=include_row]").forEach(function (box) {
-        if (!box.checked) excluded.push(box.value);
+      if (!submitter || (submitter.name !== "commit" && submitter.name !== "preview")) return;
+      var isCommit = submitter.name === "commit";
+      if (isCommit) {
+        var excluded = [];
+        document.querySelectorAll("input[name=include_row]").forEach(function (box) {
+          if (!box.checked) excluded.push(box.value);
+        });
+        var hidden = document.getElementById("seed-excluded");
+        if (hidden) hidden.value = JSON.stringify(excluded);
+      }
+      submitting = true;
+      form.querySelectorAll("input[type=submit], button[type=submit]").forEach(function (button) {
+        if (button !== submitter) button.disabled = true;
       });
-      var hidden = document.getElementById("seed-excluded");
-      if (hidden) hidden.value = JSON.stringify(excluded);
+      // Keep the submitter enabled so its name/value is included in the POST;
+      // only change the visible label and lock it against a second click.
+      var busyLabel = isCommit ? "Starting crawl…" : "Classifying…";
+      if (submitter.tagName === "INPUT") submitter.value = busyLabel;
+      else submitter.textContent = busyLabel;
+      submitter.setAttribute("aria-busy", "true");
+      submitter.style.opacity = "0.75";
+      submitter.style.cursor = "progress";
+      submitter.style.pointerEvents = "none";
+      var status = document.getElementById("seed-submit-status");
+      if (status) {
+        status.textContent = isCommit
+          ? "Starting crawl — queueing seeds and opening the live watcher…"
+          : "Classifying seeds — nothing is queued yet…";
+      }
+      if (window.poopakToast) {
+        window.poopakToast(
+          isCommit ? "Starting crawl — queueing seeds…" : "Classifying seeds…",
+          "info",
+          { duration: 0 }
+        );
+      }
     });
   }
 

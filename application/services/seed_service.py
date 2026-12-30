@@ -326,6 +326,7 @@ class SeedService:
                 logger.warning(f"Could not check known hosts: {exc}")
         docs = []
         reserved_hosts: Set[str] = set()
+        host_counts: Counter = Counter()
         for info in targets:
             docs.append(
                 {
@@ -355,7 +356,8 @@ class SeedService:
             # Every seed reserves a slot: several seeds on one host must all
             # count against that host's per-batch budget.
             reserved_hosts.add(info.onion_host)
-            self.hosts.reserve(oid, info.onion_host, policy.max_pages_per_host, new_host=info.onion_host not in known_hosts)
+            host_counts[info.onion_host] += 1
+        self.hosts.reserve_many(oid, host_counts, policy.max_pages_per_host, known_hosts)
         inserted = self.jobs.insert_many(docs)
         self.batches.collection.update_one(
             {"_id": oid},

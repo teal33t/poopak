@@ -67,7 +67,7 @@
         <tbody>
           {% for st in states %}
           <tr>
-            <td><code class="mono-url">{{ st.url }}</code></td>
+            <td><code class="mono-url" title="{{ st.url }}">{{ st.url }}</code></td>
             <td>{{ ui.status_pill(st.status) }}</td>
             <td style="font-size: 12.5px;">{{ st.title|default('—')|limitbody(60) if st.title else '—' }}</td>
             <td class="mono-sm">{{ st.content_hash|default('—') }}</td>
@@ -112,7 +112,7 @@
                 {% elif e.kind == 'changed' %}<span class="status-pill status-pill--warn"><span class="status-dot"></span>changed</span>
                 {% else %}<span class="status-pill status-pill--muted"><span class="status-dot"></span>{{ e.kind }}</span>{% endif %}
               </td>
-              <td><code class="mono-url">{{ e.url }}</code></td>
+              <td><code class="mono-url" title="{{ e.url }}">{{ e.url }}</code></td>
               <td style="font-size: 12px; overflow-wrap: anywhere;">{{ e.detail }}</td>
             </tr>
             {% endfor %}

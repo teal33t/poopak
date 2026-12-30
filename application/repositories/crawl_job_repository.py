@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from bson import ObjectId
-from pymongo import ASCENDING, DESCENDING, ReturnDocument
+from pymongo import ASCENDING, DESCENDING, ReturnDocument, UpdateOne
 from pymongo.database import Database
 from pymongo.errors import BulkWriteError, DuplicateKeyError
 
@@ -446,6 +446,85 @@ class CrawlHostRepository(BaseRepository):
                 return False, False
             return True, False
         return True, before is None
+
+    def reserve_many(
+        self,
+        batch_id: Any,
+        host_counts: Dict[str, int],
+        limit: int,
+        known_hosts: Optional[Set[str]] = None,
+    ) -> int:
+        """
+        Reserve seed slots for many hosts in one bulk MongoDB round trip.
+
+        Equivalent to calling ``reserve`` for every seed URL on a fresh batch:
+        each host reserves up to its per-batch page budget. Used by Seed Studio
+        commit so large seed lists do not wait on one round trip per seed.
+
+        Args:
+            batch_id: Seed batch ID
+            host_counts: Number of seed URLs per onion host
+            limit: Maximum pages to crawl for a host in this batch
+            known_hosts: Hosts already present in the global document index
+
+        Returns:
+            Number of page slots reserved
+        """
+        oid = to_object_id(batch_id)
+        if oid is None or not host_counts:
+            return 0
+        known_hosts = known_hosts or set()
+        now = datetime.utcnow()
+        existing = {
+            doc["host"]: int(doc.get("queued") or 0)
+            for doc in self.collection.find({"batch_id": oid}, {"host": 1, "queued": 1})
+        }
+        operations = []
+        reserved = 0
+        for host, count in host_counts.items():
+            if not host or count <= 0:
+                continue
+            capacity = max(0, limit - existing.get(host, 0))
+            increment = min(count, capacity)
+            if increment <= 0:
+                continue
+            reserved += increment
+            if host in existing:
+                operations.append(
+                    UpdateOne(
+                        {"batch_id": oid, "host": host},
+                        {"$inc": {"queued": increment}, "$set": {"updated_at": now}},
+                    )
+                )
+            else:
+                operations.append(
+                    UpdateOne(
+                        {"batch_id": oid, "host": host},
+                        {
+                            "$inc": {"queued": increment},
+                            "$set": {"updated_at": now},
+                            "$setOnInsert": {
+                                "done": 0,
+                                "failed": 0,
+                                "down": False,
+                                "consecutive_failures": 0,
+                                "new_host": host not in known_hosts,
+                                "first_seen_at": now,
+                                "last_activity_at": now,
+                            },
+                        },
+                        upsert=True,
+                    )
+                )
+        if not operations:
+            return 0
+        try:
+            self.collection.bulk_write(operations, ordered=False)
+        except BulkWriteError as exc:
+            others = [err for err in exc.details.get("writeErrors", []) if err.get("code") != DUPLICATE_KEY_ERROR]
+            if others:
+                logger.warning(f"Crawl host bulk reserve had {len(others)} unexpected errors: {others[0]}")
+        return reserved
 
     def record_result(self, batch_id: Any, host: str, ok: bool) -> Optional[Dict[str, Any]]:
         """
