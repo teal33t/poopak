@@ -14,7 +14,7 @@ The defaults are deliberately aggressive for coverage: **unlimited depth, onion-
 - **Provenance for every document** — seed batch, depth, first discovery (parent page, anchor text, discovery type), redirect chain, content hash, labels, HTTP metadata and inbound/outbound `edges` with `is_followed`/reason.
 - **Seed Studio & live watcher** — classify seed input before queueing, preview valid v3 onions vs legacy v2/clearnet/malformed/duplicates, start batches with presets/overrides/priority; watch progress, depth histogram, hosts, recent pages and log tail by polling.
 - **Scheduling & watchlists** — interval or 5-field UTC cron schedules, watchlists that re-fetch targets and emit appeared/disappeared/changed events with content-hash/title comparison, and webhook/Telegram/Resend alerts.
-- **Deterministic OSINT enrichment (no LLM)** — emails, BTC/ETH/XMR wallets, PGP fingerprints, social profiles, Telegram/Matrix handles and onion mentions stored on each document; cross-document `get_osint_profile` aggregation.
+- **Deterministic OSINT enrichment (no LLM)** — emails, BTC/ETH/XMR/XNO wallets, PGP fingerprints, social profiles, Telegram/Matrix handles and onion mentions stored on each document; cross-document `get_osint_profile` aggregation.
 - **JavaScript rendering & archives** — headless Chromium (Playwright) through Tor SOCKS with a route guard that blocks non-onion requests; Splash fallback (`render.json` with onion domain restriction + final-URL validation). Per-document archive capture stores rendered DOM (`.html`), full-page screenshot (`.png`), and PDF (`.pdf`).
 - **Dead-letter inbox** — failed pages and pages skipped when a host was declared down are flagged, indexed and shown at `/dashboard/dead-letter` with per-batch retry.
 - **Search** — Elasticsearch full-text search with automatic MongoDB fallback; filters for alive status, label/tag, seed batch, captured-since days and max depth; saved searches per user.
@@ -136,13 +136,13 @@ Edges record every discovered target (links, onion mentions, redirects) with `fr
 On extraction (and via `python manage.py enrich_documents --limit N` backfill), each HTML/text document gets an `enrichment` object (`version: 1`):
 
 - validated email addresses
-- BTC / ETH / XMR wallets (from extracted addresses)
+- BTC / ETH / XMR / XNO (Nano) wallets (from extracted addresses)
 - PGP fingerprints and armored key count
 - social profiles (`platform`, `handle`, `url`) from Twitter/X, Facebook, Instagram, GitHub, GitLab, YouTube, Reddit, Telegram, Matrix, Keybase, Medium, LinkedIn, TikTok, Mastodon links
 - Telegram handles and Matrix IDs (`@name:server`)
 - onion hosts mentioned in body text
 
-Indexes cover `enrichment.emails`, `.wallets.{btc,eth,monero}`, `.telegram` and `.onion_mentions`. `EnrichmentService.osint_profile(query, max_documents)` detects whether the query is an onion host/URL, email, wallet, messenger handle or free text and aggregates contacts, wallets, PGP fingerprints, related onion hosts, labels and document citations across matching documents. Method label: `deterministic extraction (no LLM)`.
+Indexes cover `enrichment.emails`, `.wallets.{btc,eth,monero,nano}`, `.telegram` and `.onion_mentions`. `EnrichmentService.osint_profile(query, max_documents)` detects whether the query is an onion host/URL, email, wallet, messenger handle or free text and aggregates contacts, wallets, PGP fingerprints, related onion hosts, labels and document citations across matching documents. Method label: `deterministic extraction (no LLM)`.
 
 ### MCP server
 

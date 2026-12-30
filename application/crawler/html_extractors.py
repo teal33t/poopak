@@ -33,6 +33,7 @@ SKIPPED_SCHEMES = (
     "ircs:",
     "bitcoin:",
     "monero:",
+    "nano:",
     "file:",
     "about:",
     "blob:",
@@ -57,6 +58,8 @@ PGP_RE = re.compile(r"-----BEGIN PGP PUBLIC KEY BLOCK-----.*?-----END PGP PUBLIC
 BTC_RE = re.compile(r"(?<![A-Za-z0-9])(?:[13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[a-zA-HJ-NP-Z0-9]{20,62})(?![A-Za-z0-9])")
 ETH_RE = re.compile(r"(?<![A-Za-z0-9])0x[a-fA-F0-9]{40}(?![A-Za-z0-9])")
 XMR_RE = re.compile(r"(?<![A-Za-z0-9])4[0-9AB][1-9A-HJ-NP-Za-km-z]{93}(?![A-Za-z0-9])")
+# Nano (XNO): "nano_" (or the older "xrb_") and 60 characters of Nano's base32 alphabet (no 0, 2, l, v).
+NANO_RE = re.compile(r"(?<![A-Za-z0-9_])(?:nano|xrb)_[13][13-9a-km-uw-z]{59}(?![A-Za-z0-9_])")
 XML_DECLARATION_RE = re.compile(r"^\s*<\?xml[^>]*\?>", re.IGNORECASE)
 META_REFRESH_URL_RE = re.compile(r"url\s*=\s*[\"']?([^\"';\s]+)", re.IGNORECASE)
 
@@ -376,6 +379,18 @@ class Extractor:
         """
         return _unique(XMR_RE.findall(self.get_body() or ""))
 
+    def get_nano_addrs(self) -> List[str]:
+        """
+        Extract Nano (XNO) addresses from body text.
+
+        The older ``xrb_`` prefix names the same account, so it is stored as ``nano_``.
+
+        Returns:
+            List of Nano addresses
+        """
+        found = ("nano_" + address.split("_", 1)[1] for address in NANO_RE.findall(self.get_body() or ""))
+        return _unique(found)
+
     def get_onion_hosts(self) -> List[str]:
         """
         Extract onion hosts mentioned anywhere on the page, in links or text.
@@ -390,10 +405,11 @@ class Extractor:
         Extract all supported cryptocurrency addresses.
 
         Returns:
-            Dictionary with ``btc``, ``eth`` and ``monero`` lists
+            Dictionary with ``btc``, ``eth``, ``monero`` and ``nano`` lists
         """
         return {
             "btc": self.get_bitcoin_addrs(),
             "eth": self.get_eth_addrs(),
             "monero": self.get_monero_addrs(),
+            "nano": self.get_nano_addrs(),
         }
