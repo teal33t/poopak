@@ -21,7 +21,7 @@ from application.crawler.browser_render import (
 from application.crawler.url_policy import CrawlPolicy, JS_RENDER_MODES, policy_from_preset
 from application.mcp.server import handle_rpc
 from application.mcp.tools import call_tool, resource_templates, tool_schemas
-from application.services.enrichment_service import enrichment_from_fields
+from application.services.enrichment_service import EnrichmentService, enrichment_from_fields
 from application.services.tor_stats_service import (
     TorControlClient,
     TorControlError,
@@ -50,6 +50,7 @@ class EnrichmentTests(unittest.TestCase):
             "btc": ["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"],
             "eth": ["0x" + "a" * 40],
             "monero": ["4" + "A" * 94],
+            "nano": ["nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3"],
         }
         pgp = ["-----BEGIN PGP PUBLIC KEY BLOCK-----\nABCDEF0123456789ABCDEF0123456789ABCDEF01\n-----END-----"]
         enrichment = enrichment_from_fields(["Ops@Example.org", "not-an-email"], addresses, pgp, links, body)
@@ -57,6 +58,7 @@ class EnrichmentTests(unittest.TestCase):
         self.assertEqual(enrichment["emails"], ["ops@example.org"])
         self.assertEqual(enrichment["wallets"]["btc"], addresses["btc"])
         self.assertEqual(enrichment["wallets"]["eth"], addresses["eth"])
+        self.assertEqual(enrichment["wallets"]["nano"], addresses["nano"])
         social = {(item["platform"], item["handle"]) for item in enrichment["social"]}
         self.assertIn(("twitter", "poopak_team"), social)
         self.assertIn(("telegram", "poopak_news"), social)
@@ -378,3 +380,28 @@ class McpProtocolTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NanoWalletProfileTests(unittest.TestCase):
+    NANO = "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3"
+
+    def _service(self):
+        service = EnrichmentService({"documents": mock.MagicMock()})
+        doc = {"url": "http://example.onion/", "addresses": {"nano": [self.NANO]}, "body": ""}
+        service._find = mock.MagicMock(return_value=[doc])
+        return service
+
+    def test_profile_by_nano_address(self):
+        service = self._service()
+        profile = service.osint_profile(self.NANO)
+        query = service._find.call_args[0][0]
+        self.assertEqual(query, {"$or": [{"enrichment.wallets.nano": self.NANO}, {"addresses.nano": self.NANO}]})
+        self.assertEqual(profile["match_type"], "wallet_nano")
+        self.assertEqual(profile["wallets"]["nano"], [self.NANO])
+
+    def test_profile_by_old_xrb_prefix_finds_nano_form(self):
+        service = self._service()
+        service.osint_profile("xrb_" + self.NANO[5:])
+        query = service._find.call_args[0][0]
+        self.assertEqual(query["$or"][0], {"enrichment.wallets.nano": self.NANO})
+

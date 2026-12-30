@@ -52,6 +52,7 @@ PGP_FINGERPRINT_RE = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{40}(?![0-9A-Fa-f])
 BTC_VALUE_RE = re.compile(r"^(?:[13][a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[a-zA-HJ-NP-Z0-9]{20,62})$")
 ETH_VALUE_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
 XMR_VALUE_RE = re.compile(r"^4[0-9AB][1-9A-HJ-NP-Za-km-z]{93}$")
+NANO_VALUE_RE = re.compile(r"^(?:nano|xrb)_[13][13-9a-km-uw-z]{59}$")
 
 MAX_ITEMS = 200
 
@@ -98,7 +99,7 @@ def enrichment_from_fields(
 
     Args:
         emails: Extracted e-mail addresses
-        addresses: {"btc": [...], "eth": [...], "monero": [...]}
+        addresses: {"btc": [...], "eth": [...], "monero": [...], "nano": [...]}
         pgp: Armored PGP public key blocks
         links: Extracted link dictionaries (with "url")
         body: Visible page text
@@ -112,6 +113,7 @@ def enrichment_from_fields(
         "btc": _clean(addresses.get("btc") or []),
         "eth": _clean(value.lower() for value in (addresses.get("eth") or [])),
         "monero": _clean(addresses.get("monero") or []),
+        "nano": _clean(addresses.get("nano") or []),
     }
 
     social: List[Dict[str, str]] = []
@@ -290,6 +292,10 @@ class EnrichmentService:
         elif XMR_VALUE_RE.match(raw):
             match_type = "wallet_monero"
             docs = self._find({"$or": [{"enrichment.wallets.monero": raw}, {"addresses.monero": raw}]}, max_documents)
+        elif NANO_VALUE_RE.match(lowered):
+            match_type = "wallet_nano"
+            nano = "nano_" + lowered.split("_", 1)[1]
+            docs = self._find({"$or": [{"enrichment.wallets.nano": nano}, {"addresses.nano": nano}]}, max_documents)
         elif lowered.startswith("@") or "t.me/" in lowered or MATRIX_ID_RE.match(raw):
             match_type = "messenger"
             matrix_id = MATRIX_ID_RE.match(raw)
@@ -310,7 +316,7 @@ class EnrichmentService:
             docs = self._find({"$or": [{"body": {"$regex": pattern, "$options": "i"}}, {"title": {"$regex": pattern, "$options": "i"}}]}, max_documents)
 
         emails: List[str] = []
-        wallets: Dict[str, List[str]] = {"btc": [], "eth": [], "monero": []}
+        wallets: Dict[str, List[str]] = {"btc": [], "eth": [], "monero": [], "nano": []}
         social: Dict[Tuple[str, str], Dict[str, str]] = {}
         telegram: List[str] = []
         matrix: List[str] = []
@@ -325,7 +331,7 @@ class EnrichmentService:
             for email in enrichment.get("emails") or []:
                 if email not in emails:
                     emails.append(email)
-            for coin in ("btc", "eth", "monero"):
+            for coin in ("btc", "eth", "monero", "nano"):
                 for value in (enrichment.get("wallets") or {}).get(coin) or []:
                     if value not in wallets[coin]:
                         wallets[coin].append(value)
@@ -381,7 +387,7 @@ class EnrichmentService:
                 "matrix": sorted(matrix),
                 "social": sorted(social.values(), key=lambda item: (item.get("platform", ""), item.get("handle", ""))),
             },
-            "wallets": {"btc": sorted(wallets["btc"]), "eth": sorted(wallets["eth"]), "monero": sorted(wallets["monero"])},
+            "wallets": {"btc": sorted(wallets["btc"]), "eth": sorted(wallets["eth"]), "monero": sorted(wallets["monero"]), "nano": sorted(wallets["nano"])},
             "pgp_fingerprints": sorted(fingerprints),
             "onion_hosts": sorted(onion_hosts)[:100],
             "labels": [{"label": label, "documents": count} for label, count in labels.most_common(15)],

@@ -63,6 +63,7 @@ def ensure_crawl_indexes(database) -> None:
         ([("enrichment.wallets.btc", ASCENDING)], "crawl_enrichment_btc"),
         ([("enrichment.wallets.eth", ASCENDING)], "crawl_enrichment_eth"),
         ([("enrichment.wallets.monero", ASCENDING)], "crawl_enrichment_xmr"),
+        ([("enrichment.wallets.nano", ASCENDING)], "crawl_enrichment_nano"),
         ([("enrichment.telegram", ASCENDING)], "crawl_enrichment_telegram"),
         ([("enrichment.onion_mentions", ASCENDING)], "crawl_enrichment_onions"),
     ):

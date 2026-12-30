@@ -91,6 +91,18 @@ class ExtractorTests(unittest.TestCase):
         self.assertIn(eth.lower(), [address.lower() for address in addresses["eth"]])
         self.assertIn(xmr, addresses["monero"])
 
+    def test_nano_addresses_extracted(self):
+        nano = "nano_3t6k35gi95xu6tergt6p69ck76ogmitsa8mnijtpxm9fkcm736xtoncuohr3"
+        other = "nano_11131a3ia3a81w61k4id3i8iw5ri46b3871o4rdji8at5eg3t9izij86w3hz"
+        html = (
+            f"<p>Donate: {nano}.</p><p>Old form xrb_{nano[5:]}</p>"
+            f"<div>{other}</div>"
+            f"<p>Too short nano_{nano[5:-1]} and wrong first character nano_2{nano[6:]}</p>"
+            f"<p>Not standalone x{other} {other}9</p>"
+        )
+        addresses = Extractor(base_url=ONION_A + "/", html=html).get_addresses()
+        self.assertEqual(addresses["nano"], [nano, other])
+
     def test_xml_declaration_tolerated(self):
         html = '<?xml version="1.0" encoding="utf-8"?><html><body><a href="/x">x</a></body></html>'
         links = Extractor(base_url=ONION_A + "/", html=html).get_links()
