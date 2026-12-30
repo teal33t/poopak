@@ -326,9 +326,10 @@ class _SliceContext:
             self.flush_stats()
 
     def try_reserve_batch(self, n: int = 1) -> bool:
-        """Reserve n pages of the batch-wide page budget, atomically."""
+        """Reserve n pages of the batch-wide page budget (0 = unlimited)."""
         with self.lock:
-            if self.enqueued + n > self.policy.max_pages_per_batch:
+            cap = self.policy.max_pages_per_batch
+            if cap and self.enqueued + n > cap:
                 return False
             self.enqueued += n
             return True

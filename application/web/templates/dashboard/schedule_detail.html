@@ -61,7 +61,7 @@
     <dl class="definition-grid">
       <div class="definition-item"><dt>Depth</dt><dd>{{ 'unlimited' if pol.target_depth is none else pol.target_depth }}</dd></div>
       <div class="definition-item"><dt>Pages per host</dt><dd>{{ pol.max_pages_per_host }}</dd></div>
-      <div class="definition-item"><dt>Pages per batch</dt><dd>{{ pol.max_pages_per_batch }}</dd></div>
+      <div class="definition-item"><dt>Pages per batch</dt><dd>{{ 'unlimited' if not pol.max_pages_per_batch else pol.max_pages_per_batch }}</dd></div>
       <div class="definition-item"><dt>Time budget</dt><dd>{{ pol.max_duration_hours }}h</dd></div>
       <div class="definition-item"><dt>Concurrency</dt><dd>{{ pol.concurrency_total }} fetches · {{ pol.concurrency_per_host }} per host</dd></div>
       <div class="definition-item"><dt>Screenshots</dt><dd>{{ pol.screenshot_policy }}</dd></div>
@@ -152,5 +152,5 @@
 {% endblock %}
 {% block scripts %}
 <script type="application/json" id="preset-data">{{ policy_presets|safe }}</script>
-<script src="{{ url_for('static', filename='js/crawl.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/crawl.js') }}?v=20261230a" defer></script>
 {% endblock %}

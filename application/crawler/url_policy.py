@@ -89,7 +89,7 @@ class CrawlPolicy:
     include_regex: str = ""
     exclude_regex: str = ""
     max_pages_per_host: int = 300
-    max_pages_per_batch: int = 50000
+    max_pages_per_batch: int = 0  # 0 = unlimited
     max_duration_hours: int = 72
     max_links_per_page: int = 300
     max_redirect_hops: int = 5
@@ -185,7 +185,7 @@ POLICY_PRESETS: Dict[str, Dict[str, Any]] = {
     "coverage": {},
     "max_coverage": {
         "max_pages_per_host": 600,
-        "max_pages_per_batch": 100000,
+        "max_pages_per_batch": 0,
         "max_duration_hours": 168,
         "concurrency_total": 20,
         "concurrency_per_host": 3,
@@ -194,7 +194,7 @@ POLICY_PRESETS: Dict[str, Dict[str, Any]] = {
 }
 POLICY_BOUNDS: Dict[str, Tuple[int, int]] = {
     "max_pages_per_host": (1, 5000),
-    "max_pages_per_batch": (1, 1000000),
+    "max_pages_per_batch": (0, 1000000),
     "max_duration_hours": (1, 720),
     "max_links_per_page": (1, 2000),
     "max_redirect_hops": (0, 10),

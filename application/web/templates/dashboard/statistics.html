@@ -150,8 +150,8 @@
         <tr>
           <td>
             <div class="doc-cell">
-              <a class="doc-cell__title" href="{{ url_for('dashboard.hs_view', document_id=item._id|string) }}">{{ item.title or 'Untitled hidden service' }}</a>
-              <span class="doc-cell__url">{{ item.url }}</span>
+              <a class="doc-cell__title" href="{{ url_for('dashboard.hs_view', document_id=item._id|string) }}" title="{{ item.title or 'Untitled hidden service' }}">{{ item.title or 'Untitled hidden service' }}</a>
+              <span class="doc-cell__url" title="{{ item.url }}">{{ item.url }}</span>
             </div>
           </td>
           <td>{{ ui.status_pill(item.status) }}</td>

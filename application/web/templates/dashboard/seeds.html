@@ -76,7 +76,7 @@
               {{ form.target_depth(class="input", id="target_depth") }}
             </div>
           </div>
-          <div id="preset-info" class="callout callout--info">{{ ui.icon('activity') }}<p>Coverage preset: 300 pages/host · 50,000 pages/batch · 72h budget · 12 concurrent fetches (2 per host) · 1.0s delay per host.</p></div>
+          <div id="preset-info" class="callout callout--info">{{ ui.icon('activity') }}<p>Coverage preset: 300 pages/host · unlimited pages/batch · 72h budget · 12 concurrent fetches (2 per host) · 1.0s delay per host.</p></div>
           <div class="form-row">
             <div class="field">
               <label for="screenshot_policy">Screenshots</label>
@@ -119,14 +119,14 @@
                 <div class="field"><label for="include_regex">Include URL regex</label>{{ form.include_regex(class="input input--mono", id="include_regex") }}</div>
                 <div class="field"><label for="exclude_regex">Exclude URL regex</label>{{ form.exclude_regex(class="input input--mono", id="exclude_regex") }}</div>
               </div>
-              <p class="muted" style="font-size: 12.5px;">Regexes are matched against the canonical URL of links found on crawled pages.</p>
+              <p class="muted" style="font-size: 12.5px;">Regexes are matched against the canonical URL of links found on crawled pages. <strong>Pages per batch</strong> blank keeps the preset; <code>0</code> = unlimited.</p>
             </div>
           </details>
           <div class="actions-row">
             {{ form.preview(class="btn btn--ghost btn--lg", form="seed-form") }}
             {{ form.commit(class="btn btn--primary btn--lg", form="seed-form") }}
           </div>
-          <p class="muted" style="font-size: 12.5px;">Preview classifies without queueing anything. Start crawl queues the checked v3 onion seeds immediately.</p>
+          <p class="muted" id="seed-submit-status" role="status" aria-live="polite" style="font-size: 12.5px;">Preview classifies without queueing anything. Start crawl queues the checked v3 onion seeds immediately.</p>
         </div>
       </section>
     </div>
@@ -157,11 +157,11 @@
         <span class="eyebrow">Presets</span>
         <h2>What the numbers mean</h2>
         <dl class="definition-grid">
-          <div class="definition-item"><dt>Coverage</dt><dd>300 pages/host · 50,000 pages/batch · 72h · 12 concurrent (2 per host) · 1s host delay</dd></div>
-          <div class="definition-item"><dt>Max coverage</dt><dd>600 pages/host · 100,000 pages/batch · 168h · 20 concurrent (3 per host) — for a bigger host</dd></div>
+          <div class="definition-item"><dt>Coverage</dt><dd>300 pages/host · unlimited pages/batch · 72h · 12 concurrent (2 per host) · 1s host delay</dd></div>
+          <div class="definition-item"><dt>Max coverage</dt><dd>600 pages/host · unlimited pages/batch · 168h · 20 concurrent (3 per host) — for a bigger host</dd></div>
           <div class="definition-item"><dt>Single page</dt><dd>Depth 0, one page per host — just fetch the seed pages</dd></div>
         </dl>
-        <p class="muted" style="font-size: 12.5px; margin-top: 10px;">Depth is unlimited by default: the crawler follows links breadth-first, onion-only, until the per-host, per-batch or time budget is reached, or new hosts stop appearing. Deleting a host failure after 2 attempts keeps dead onions from burning the budget.</p>
+        <p class="muted" style="font-size: 12.5px; margin-top: 10px;">Depth is unlimited by default: the crawler follows links breadth-first, onion-only, until the per-host or time budget is reached, or new hosts stop appearing. Deleting a host failure after 2 attempts keeps dead onions from burning the budget.</p>
       </div>
       <div class="callout callout--warn">
         {{ ui.icon('alert') }}
@@ -186,7 +186,7 @@
       <h3>Classification</h3>
       <p>{{ s.get('total', 0) }} tokens · {{ preview.rows|length }} shown for selection{% if preview.truncated %} · remaining tokens are included as-is{% endif %}</p>
     </div>
-    {% if policy %}<span class="mono-label">depth {{ 'unlimited' if policy.target_depth is none else policy.target_depth }} · {{ policy.max_pages_per_batch }} pages/batch</span>{% endif %}
+    {% if policy %}<span class="mono-label">depth {{ 'unlimited' if policy.target_depth is none else policy.target_depth }} · {{ 'unlimited' if not policy.max_pages_per_batch else policy.max_pages_per_batch }} pages/batch</span>{% endif %}
   </div>
 
   <div class="stat-grid" style="margin-bottom: 16px;">
@@ -246,5 +246,5 @@
 
 {% block scripts %}
 <script type="application/json" id="preset-data">{{ policy_presets|safe }}</script>
-<script src="{{ url_for('static', filename='js/crawl.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/crawl.js') }}?v=20261230a" defer></script>
 {% endblock %}

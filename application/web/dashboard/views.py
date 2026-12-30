@@ -1,4 +1,5 @@
 import logging
+from collections import Counter
 from typing import Any, Dict, List, Optional, Union
 
 import dateutil.parser
@@ -208,23 +209,34 @@ def statistics() -> str:
 
     try:
         document_repository = current_app.document_repository
+        collection = document_repository.collection
         status_breakdown = oss.get_requests_stats_all()
-        total_docs = document_repository.count()
-        alive_docs = document_repository.count({"status": HTTP_OK})
-        hostnames = document_repository.collection.distinct("netloc")
-        unique_hosts = len([host for host in hostnames if host])
+        if status_breakdown:
+            total_docs = sum(item.get("count", 0) for item in status_breakdown)
+            alive_docs = next((item.get("count", 0) for item in status_breakdown if item.get("type") == HTTP_OK), 0)
+        else:
+            total_docs = collection.estimated_document_count()
         latest_docs = document_repository.find_latest(limit=8)
-        last_crawled = document_repository.get_last_crawled_time()
-        top_hosts = list(
-            document_repository.collection.aggregate(
-                [
-                    {"$match": {"netloc": {"$nin": [None, ""]}}},
-                    {"$group": {"_id": "$netloc", "count": {"$sum": 1}}},
-                    {"$sort": {"count": -1, "_id": 1}},
-                    {"$limit": 10},
-                ]
-            )
-        )
+        last_crawled = latest_docs[0].get("seen_time") if latest_docs else None
+        host_counts: Counter = Counter()
+        try:
+            rows = collection.find(
+                {"onion_host": {"$nin": [None, ""]}},
+                {"onion_host": 1, "_id": 0},
+            ).hint("crawl_onion_host")
+            for doc in rows:
+                host = doc.get("onion_host")
+                if host:
+                    host_counts[host] += 1
+        except Exception as exc:
+            logger.warning(f"Covered host scan unavailable: {exc}")
+            unique_hosts = len([host for host in collection.distinct("onion_host") if host])
+        else:
+            unique_hosts = len(host_counts)
+        top_hosts = [
+            {"_id": host, "count": count}
+            for host, count in sorted(host_counts.items(), key=lambda item: (-item[1], item[0]))[:10]
+        ]
     except Exception as e:
         logger.error(f"Error retrieving statistics: {str(e)}")
         flash("Error retrieving statistics", "error")
@@ -482,9 +494,9 @@ def dashboard(crawler_service: CrawlerService = None, job_service: JobService = 
         # Get status count statistics
         status_count = oss.get_requests_stats_all()
 
-        # Get recent documents
-        last_200 = crawler_service.get_recent_documents(status=HTTP_OK, limit=DEFAULT_PAGE_SIZE)
-        last_all = crawler_service.get_recent_documents(limit=DEFAULT_PAGE_SIZE)
+        # Get recent documents (keep the dashboard compact)
+        last_200 = crawler_service.get_recent_documents(status=HTTP_OK, limit=10)
+        last_all = crawler_service.get_recent_documents(limit=10)
         active_batches = [
             batch for batch in job_service.list_batches(limit=10) if batch["status"] in ("queued", "running", "paused")
         ][:5]

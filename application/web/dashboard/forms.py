@@ -156,7 +156,7 @@ class SeedStudioForm(FlaskForm):
         "Pages per host", validators=[Optional(), NumberRange(1, 5000)], render_kw={"placeholder": "300"}
     )
     max_pages_per_batch = IntegerField(
-        "Pages per batch", validators=[Optional(), NumberRange(1, 1000000)], render_kw={"placeholder": "50000"}
+        "Pages per batch", validators=[Optional(), NumberRange(0, 1000000)], render_kw={"placeholder": "0 = unlimited"}
     )
     max_duration_hours = IntegerField(
         "Time budget (hours)", validators=[Optional(), NumberRange(1, 720)], render_kw={"placeholder": "72"}
@@ -216,7 +216,7 @@ class RequeueForm(FlaskForm):
 
     target_depth = SelectField("Depth", choices=DEPTH_CHOICES, default="unlimited")
     max_pages_per_host = IntegerField("Pages per host", default=300, validators=[NumberRange(1, 5000)])
-    max_pages_per_batch = IntegerField("Pages per batch", default=50000, validators=[NumberRange(1, 1000000)])
+    max_pages_per_batch = IntegerField("Pages per batch", default=0, validators=[NumberRange(0, 1000000)], render_kw={"placeholder": "0 = unlimited"})
     max_duration_hours = IntegerField("Time budget (hours)", default=72, validators=[NumberRange(1, 720)])
     submit = SubmitField("Requeue as new batch")
 

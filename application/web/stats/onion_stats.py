@@ -85,20 +85,16 @@ def get_requests_stats(from_date: datetime, to_date: datetime) -> List[Dict[str,
     """
     try:
         document_repository = current_app.document_repository
-        pipeline = [
-            {
-                "$match": {"seen_time": {"$gte": from_date, "$lte": to_date}},
-            },
-            {"$unwind": "$status"},
-            {"$group": {"_id": "$status", "count": {"$sum": 1}}},
-        ]
+        collection = document_repository.collection
+        match = {"seen_time": {"$gte": from_date, "$lte": to_date}}
+        statuses = [status for status in collection.distinct("status") if status is not None]
 
         logger.info(f"Getting request stats from {from_date} to {to_date}")
-        counts = document_repository.collection.aggregate(pipeline)
-
-        result = []
-        for id in counts:
-            result.append({"type": id["_id"], "count": id["count"]})
+        result = [
+            {"type": status, "count": collection.count_documents({**match, "status": status})}
+            for status in statuses
+        ]
+        result.sort(key=lambda item: (-item["count"], str(item["type"])))
 
         logger.info(f"Retrieved {len(result)} status groups for date range")
         return result
@@ -121,17 +117,15 @@ def get_requests_stats_all() -> List[Dict[str, Any]]:
     """
     try:
         document_repository = current_app.document_repository
-        pipeline = [
-            {"$unwind": "$status"},
-            {"$group": {"_id": "$status", "count": {"$sum": 1}}},
-        ]
+        collection = document_repository.collection
+        statuses = [status for status in collection.distinct("status") if status is not None]
 
         logger.info("Getting all request stats")
-        counts = document_repository.collection.aggregate(pipeline)
-
-        result = []
-        for id in counts:
-            result.append({"type": id["_id"], "count": id["count"]})
+        result = [
+            {"type": status, "count": collection.count_documents({"status": status})}
+            for status in statuses
+        ]
+        result.sort(key=lambda item: (-item["count"], str(item["type"])))
 
         logger.info(f"Retrieved {len(result)} status groups")
         return result

@@ -15,7 +15,7 @@
   </div>
 </div>
 
-<div class="admin-grid admin-grid--sidebar">
+<div class="stack">
   <section class="panel">
     <div class="panel__head">
       <div>
@@ -39,7 +39,11 @@
     {% endif %}
     {% if tokens %}
     <div class="table-wrap">
-      <table class="data-table">
+      <table class="data-table tokens-table">
+        <colgroup>
+          <col class="tok-col-name"><col class="tok-col-prefix"><col class="tok-col-scopes"><col class="tok-col-created">
+          <col class="tok-col-lastused"><col class="tok-col-uses"><col class="tok-col-expires"><col class="tok-col-status"><col class="tok-col-actions">
+        </colgroup>
         <thead><tr><th>Name</th><th>Prefix</th><th>Scopes</th><th>Created</th><th>Last used</th><th>Uses</th><th>Expires</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>
           {% for t in tokens %}
@@ -70,11 +74,11 @@
       </table>
     </div>
     {% else %}
-    <p class="muted" style="font-size: 13px;">No API tokens yet — create one with the form on the right.</p>
+    <p class="muted" style="font-size: 13px;">No API tokens yet — create one below.</p>
     {% endif %}
   </section>
 
-  <aside class="side-stack">
+  <div class="admin-grid admin-grid--2">
     <section class="panel">
       <div class="panel__head">
         <div>
@@ -115,9 +119,9 @@
         <li><code>POST /batches/&lt;id&gt;/pause|resume|cancel|retry</code> — admin</li>
       </ul>
     </div>
-  </aside>
+  </div>
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/crawl.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/crawl.js') }}?v=20261230a" defer></script>
 {% endblock %}

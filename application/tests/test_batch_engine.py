@@ -166,6 +166,16 @@ class RequeueOverrideTests(unittest.TestCase):
         self.assertNotIn("nope", merged)
         self.assertEqual(merged["max_pages_per_host"], 300)
 
+    def test_batch_page_budget_zero_means_unlimited(self):
+        from application.crawler.url_policy import CrawlPolicy, policy_from_preset
+
+        self.assertEqual(CrawlPolicy().max_pages_per_batch, 0)
+        self.assertEqual(CrawlPolicy().validate(), [])
+        self.assertEqual(policy_from_preset("max_coverage").max_pages_per_batch, 0)
+        explicit = CrawlPolicy.from_dict({"max_pages_per_batch": 50000})
+        self.assertEqual(explicit.max_pages_per_batch, 50000)
+        self.assertEqual(explicit.validate(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

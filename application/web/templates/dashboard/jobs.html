@@ -44,7 +44,7 @@
         <tr>
           <td>
             <div class="doc-cell">
-              <a class="doc-cell__title" href="{{ url_for('dashboard.job_detail', batch_id=b.id) }}">{{ b.label or b.id }}</a>
+              <a class="doc-cell__title" href="{{ url_for('dashboard.job_detail', batch_id=b.id) }}" title="{{ b.label or b.id }}">{{ b.label or b.id }}</a>
               <span class="doc-cell__url">{{ b.submitted_by or 'admin' }} · {{ b.source or 'studio' }}{% if b.requeue_of %} · requeue{% endif %}</span>
               {% if b.labels %}
               <span class="chip-row" style="margin-top: 6px;">{% for tag in b.labels %}<span class="chip">{{ tag }}</span>{% endfor %}</span>
@@ -79,5 +79,5 @@
 </section>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/crawl.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/crawl.js') }}?v=20261230a" defer></script>
 {% endblock %}

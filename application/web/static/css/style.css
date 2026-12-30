@@ -1689,14 +1689,31 @@ code, pre, .mono {
 .data-table a { color: var(--text); }
 .data-table a:hover { color: var(--accent-strong); }
 .doc-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.doc-cell__title { font-weight: 600; color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.doc-cell__title {
+  font-weight: 600;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-height: 2.7em;
+  overflow: hidden;
+}
 .doc-cell__url {
   font-family: var(--font-mono);
   font-size: 10.5px;
+  line-height: 1.45;
   color: var(--muted);
   overflow-wrap: anywhere;
-  display: block;
-  max-width: 420px;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-height: 3em;
+  overflow: hidden;
+  max-width: 560px;
 }
 .mono-sm { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
 .table-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -2174,6 +2191,103 @@ code, pre, .mono {
   overflow-wrap: anywhere;
   word-break: break-all;
 }
+
+/* Long URLs inside data tables: keep at most two lines (full value in title). */
+.data-table .mono-url {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-height: 3em;
+  overflow: hidden;
+  white-space: normal;
+  line-height: 1.45;
+}
+.cell-clamp-2,
+.cell-clamp-3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.cell-clamp-2 { -webkit-line-clamp: 2; max-height: 3em; }
+.cell-clamp-3 { -webkit-line-clamp: 3; max-height: 4.4em; }
+
+/* Compact tables inside narrow side panels should not force a scrollbar. */
+.side-stack .table-wrap .data-table { min-width: 0; }
+
+/* Dead-letter table: full-width, fixed columns, clamped URL/error cells. */
+.deadletter-table { table-layout: fixed; min-width: 960px; }
+.deadletter-table th, .deadletter-table td { vertical-align: top; }
+.deadletter-table td { padding: 9px 12px; line-height: 1.45; }
+.deadletter-table th:last-child, .deadletter-table td:last-child { text-align: left; }
+.deadletter-table .dl-col-url { width: 26%; }
+.deadletter-table .dl-col-batch { width: 12%; }
+.deadletter-table .dl-col-status { width: 10%; }
+.deadletter-table .dl-col-error { width: 24%; }
+.deadletter-table .dl-col-attempts { width: 8%; }
+.deadletter-table .dl-col-finished { width: 9%; }
+.deadletter-table .dl-col-actions { width: 11%; }
+.deadletter-table .dl-batch-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.deadletter-table .dl-attempts,
+.deadletter-table .dl-finished { white-space: nowrap; color: var(--muted); }
+.deadletter-table .dl-error { color: var(--muted); font-size: 12px; }
+.deadletter-table .btn { white-space: nowrap; }
+
+/* API token table: full-width with fixed columns. */
+.tokens-table { table-layout: fixed; min-width: 960px; }
+.tokens-table th, .tokens-table td { vertical-align: top; }
+.tokens-table td { padding: 9px 12px; line-height: 1.45; }
+.tokens-table th:last-child, .tokens-table td:last-child { text-align: left; }
+.tokens-table .tok-col-name { width: 14%; }
+.tokens-table .tok-col-prefix { width: 8%; }
+.tokens-table .tok-col-scopes { width: 13%; }
+.tokens-table .tok-col-created { width: 12%; }
+.tokens-table .tok-col-lastused { width: 12%; }
+.tokens-table .tok-col-uses { width: 6%; }
+.tokens-table .tok-col-expires { width: 12%; }
+.tokens-table .tok-col-status { width: 10%; }
+.tokens-table .tok-col-actions { width: 13%; }
+
+/* Recent pages table: full-width below the watcher grid so URLs do not
+   collapse into one-character columns and skipped/failed rows stay compact. */
+.recent-table { table-layout: fixed; min-width: 780px; }
+.recent-table th, .recent-table td { vertical-align: top; }
+.recent-table td { padding: 9px 12px; line-height: 1.45; }
+.recent-table th:last-child, .recent-table td:last-child { text-align: left; }
+.recent-table .recent-col-url { width: 43%; }
+.recent-table .recent-col-outcome { width: 12%; }
+.recent-table .recent-col-depth { width: 7%; }
+.recent-table .recent-col-links { width: 8%; }
+.recent-table .recent-col-time { width: 10%; }
+.recent-table .recent-col-detail { width: 20%; }
+.recent-table .recent-url { min-width: 0; }
+.recent-table .recent-url .mono-url {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-height: 3em;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-soft);
+}
+.recent-table .recent-outcome,
+.recent-table .recent-depth,
+.recent-table .recent-links,
+.recent-table .recent-time { white-space: nowrap; color: var(--muted); }
+.recent-table .recent-detail { color: var(--muted); font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
 .job-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .toolbar form { margin: 0; }

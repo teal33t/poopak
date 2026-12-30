@@ -129,7 +129,7 @@
       <tbody>
         {% for job in report.recent_jobs %}
         <tr>
-          <td><code class="mono-url">{{ job.url }}</code></td>
+          <td><code class="mono-url" title="{{ job.url }}">{{ job.url }}</code></td>
           <td class="mono-sm">{{ job.http_status or '' }} {{ job.status }}</td>
           <td class="mono-sm">{{ job.depth }}</td>
           <td class="mono-sm">{{ job.links_found if job.links_found is not none else '—' }}</td>
@@ -147,7 +147,7 @@
   <dl class="definition-grid">
     <div class="definition-item"><dt>Depth</dt><dd>{{ 'unlimited' if b.policy.target_depth is none else b.policy.target_depth }}</dd></div>
     <div class="definition-item"><dt>Pages per host</dt><dd>{{ b.policy.max_pages_per_host }}</dd></div>
-    <div class="definition-item"><dt>Pages per batch</dt><dd>{{ b.policy.max_pages_per_batch }}</dd></div>
+    <div class="definition-item"><dt>Pages per batch</dt><dd>{{ 'unlimited' if not b.policy.max_pages_per_batch else b.policy.max_pages_per_batch }}</dd></div>
     <div class="definition-item"><dt>Time budget</dt><dd>{{ b.policy.max_duration_hours }}h</dd></div>
     <div class="definition-item"><dt>Concurrency</dt><dd>{{ b.policy.concurrency_total }} fetches · {{ b.policy.concurrency_per_host }} per host</dd></div>
     <div class="definition-item"><dt>Redirects</dt><dd>max {{ b.policy.max_redirect_hops }} hops</dd></div>
